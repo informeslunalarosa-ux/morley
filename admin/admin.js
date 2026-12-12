@@ -33,7 +33,12 @@
   // Demostración: mismos datos que la web (morley_demo en este navegador)
   function db() { return JSON.parse(localStorage.getItem("morley_demo") || '{"alumnos":[],"asistencia":[],"notas":[]}'); }
   function guardar(x) { localStorage.setItem("morley_demo", JSON.stringify(x)); }
-  var LISTAS = { alumnos: { clave: "alumnos", estados: ["Activo", "Deuda", "Retirado"], def: "Activo" },
+  // Demostración: mensualidades y cálculo del vencimiento (igual que en Codigo.gs)
+  var PRECIOS = {}; PRECIOS[C.CICLO] = 220; PRECIOS["Ciclo Regular"] = 250; PRECIOS["Ciclo Escolar"] = 210;
+  function sumarMes(s) { var p = s.split("-"), f = new Date(+p[0], +p[1], 1), d = Math.min(+p[2], new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate()); f.setDate(d); return f.getFullYear() + "-" + ("0" + (f.getMonth() + 1)).slice(-2) + "-" + ("0" + f.getDate()).slice(-2); }
+  function nuevoVencimiento(actual) { var v = sumarMes(actual || C.INICIO_CICLO || hoy()); while (v <= hoy()) v = sumarMes(v); return v; }
+  function bonita(s) { return s ? s.split("-").reverse().join("/") : ""; }
+  var LISTAS = { alumnos: { clave: "alumnos", estados: ["Pendiente de pago", "Activo", "Deuda", "Retirado"], def: "Activo" },
     universitarios: { clave: "universitarios", estados: ["Nuevo", "Contactado", "Pagó", "No continúa"], def: "Nuevo" },
     cero: { clave: "cicloCero", estados: ["Nuevo", "Contactado", "Pagó", "No continúa"], def: "Nuevo" } };
   function demo(d) {
@@ -45,6 +50,8 @@
         var al = x.alumnos || [];
         return { ok: true, asistenciasHoy: (x.asistencia || []).filter(function (a) { return a.fecha === hoy(); }).length,
           activos: al.filter(function (a) { return (a.estado || "Activo") === "Activo"; }).length, deuda: al.filter(function (a) { return a.estado === "Deuda"; }).length,
+          pendientesPago: al.filter(function (a) { return a.estado === "Pendiente de pago"; }).length,
+          vencidos: al.filter(function (a) { return (a.estado || "Activo") === "Activo" && a.vence && a.vence < hoy(); }).length,
           univNuevos: (x.universitarios || []).filter(function (a) { return (a.estado || "Nuevo") === "Nuevo"; }).length,
           ceroNuevos: (x.cicloCero || []).filter(function (a) { return (a.estado || "Nuevo") === "Nuevo"; }).length,
           comprasMes: (x.compras || []).filter(function (c) { return c.fecha.slice(0, 7) === mes; }).reduce(function (t, c) { return t + Number(c.monto); }, 0) };
@@ -52,12 +59,26 @@
         var L = LISTAS[d.hoja], filas = x[L.clave] || [];
         return { ok: true, estados: L.estados, lista: filas.map(function (f, i) {
           var o = { fila: i, nombre: f.nombres + " " + f.apellidos, dni: f.dni, celular: f.celular, estado: f.estado || L.def, fecha: (f.fecha || "").slice(0, 10) };
-          if (d.hoja === "alumnos") { o.codigo = f.codigo; o.detalle = (f.area || "") + " · " + (f.carrera || "") + " · Apoderado: " + (f.apoderado || "—"); }
+          if (d.hoja === "alumnos") {
+            o.codigo = f.codigo; o.detalle = (f.ciclo || C.CICLO) + " · " + (f.area || "") + " · " + (f.carrera || "") + " · Apoderado: " + (f.apoderado || "—");
+            o.vence = f.vence || ""; o.vencido = !!(f.vence && f.vence < hoy()); o.foto = f.foto || ""; o.dniPdf = f.dniPdf || "";
+            o.pago = { metodo: f.metodoPago || "", monto: f.monto || "", operacion: f.operacion || "", comprobante: f.comprobante || "" };
+            o.mensualidad = PRECIOS[f.ciclo || C.CICLO] || "";
+          }
           else if (d.hoja === "universitarios") o.detalle = [f.universidad, f.carrera, f.semestre, (f.cursos || []).join(", "), f.modalidad, f.horario].join(" · ");
           else o.detalle = [f.grado, (f.cursos || []).join(", "), f.duracion, f.horario, f.modalidad, "Apoderado: " + (f.apoderado || "—")].join(" · ");
           return o;
         }).reverse() };
       case "estado": x[LISTAS[d.hoja].clave][d.fila].estado = d.estado; guardar(x); return { ok: true };
+      case "pago":
+        var pa = (x.alumnos || []).filter(function (z) { return z.codigo === d.codigo; })[0];
+        if (!pa) return { ok: false, error: "No existe ese código." };
+        var primero = pa.estado === "Pendiente de pago" || !pa.vence;
+        if (!(+d.monto > 0)) return { ok: false, error: "El monto no es válido." };
+        pa.vence = nuevoVencimiento(primero ? "" : pa.vence); pa.estado = "Activo";
+        x.pagos = x.pagos || []; x.pagos.push({ fecha: hoy(), codigo: pa.codigo, concepto: primero ? "Matrícula y primer mes" : "Mensualidad", monto: d.monto, metodo: d.metodo, vence: pa.vence });
+        guardar(x);
+        return { ok: true, vence: pa.vence, mensaje: (primero ? "Matrícula activada" : "Mes renovado") + ": el carnet de " + pa.nombres + " vence el " + bonita(pa.vence) + ". (En demostración no se envía el carnet por correo.)" };
       case "restablecer":
         var a = (x.alumnos || []).filter(function (z) { return z.codigo === d.codigo; })[0];
         if (!a) return { ok: false, error: "No existe ese código." };
@@ -71,6 +92,8 @@
         var c = (x.alumnos || []).filter(function (z) { return z.codigo === d.codigo; })[0];
         if (!c) return { ok: false, error: "El código no existe." };
         if (!d.manual && c.token !== d.token) return { ok: false, error: "El QR no coincide con el carnet registrado." };
+        if ((c.estado || "Activo") !== "Activo") return { ok: false, error: "Alumno en estado: " + c.estado + ". Derivar a secretaría." };
+        if (c.vence && hoy() > c.vence) return { ok: false, error: "Carnet vencido el " + bonita(c.vence) + ": debe renovar su pago en secretaría." };
         var ya = x.asistencia.some(function (r) { return r.codigo === d.codigo && r.fecha === hoy(); });
         if (!ya) { x.asistencia.push({ codigo: d.codigo, fecha: hoy(), hora: new Date().toTimeString().slice(0, 5) }); guardar(x); }
         return { ok: true, repetido: ya, nombre: c.nombres + " " + c.apellidos, codigo: d.codigo };
@@ -116,6 +139,8 @@
       $("#kpis").innerHTML = '<div class="kpis">' +
         '<div class="kpi"><b>' + r.asistenciasHoy + "</b><span>asistencias hoy</span></div>" +
         '<div class="kpi"><b>' + r.activos + "</b><span>alumnos activos</span></div>" +
+        '<div class="kpi' + (r.pendientesPago ? " alerta" : "") + '"><b>' + (r.pendientesPago || 0) + "</b><span>pagos por confirmar</span></div>" +
+        '<div class="kpi' + (r.vencidos ? " alerta" : "") + '"><b>' + (r.vencidos || 0) + "</b><span>carnets vencidos</span></div>" +
         '<div class="kpi' + (r.deuda ? " alerta" : "") + '"><b>' + r.deuda + "</b><span>alumnos con deuda</span></div>" +
         '<div class="kpi' + (r.univNuevos + r.ceroNuevos ? " alerta" : "") + '"><b>' + (r.univNuevos + r.ceroNuevos) + "</b><span>inscripciones por contactar</span></div>" +
         '<div class="kpi" style="grid-column:1/-1"><b>' + soles(r.comprasMes) + "</b><span>gastado en compras este mes</span></div></div>";
@@ -176,8 +201,18 @@
         var q = $("#buscar").value.trim().toLowerCase();
         var l = r.lista.filter(function (p) { return !q || (p.nombre + " " + p.dni + " " + (p.codigo || "")).toLowerCase().indexOf(q) >= 0; });
         $("#lista").innerHTML = l.length ? l.map(function (p) {
+          var pend = p.estado === "Pendiente de pago";
           return '<div class="persona"><div class="cab"><div><b>' + esc(p.nombre) + "</b><small>" + (p.codigo ? "Código " + esc(p.codigo) + " · " : "") + "DNI " + esc(p.dni) + " · " + esc(p.fecha || "") + "</small>" +
-            "<small>" + esc(p.detalle || "") + '</small></div><span class="estado ' + esc(String(p.estado).split(" ")[0]) + '">' + esc(p.estado) + "</span></div>" +
+            "<small>" + esc(p.detalle || "") + "</small>" +
+            (p.vence ? '<small class="' + (p.vencido ? "txt-error" : "txt-ok") + '">Carnet ' + (p.vencido ? "vencido el " : "vence el ") + esc(bonita(p.vence)) + "</small>" : "") +
+            (p.pago && (p.pago.metodo || p.pago.monto) && pend ? '<small class="txt-alerta">Pago declarado: ' + esc(p.pago.metodo) + " · S/ " + esc(p.pago.monto) + (p.pago.operacion ? " · Op. " + esc(p.pago.operacion) : "") + "</small>" : "") +
+            '</div><span class="estado ' + esc(String(p.estado).split(" ")[0]) + '">' + esc(p.estado) + "</span></div>" +
+            (p.codigo ? '<div class="docs">' +
+              (p.foto ? (p.foto.indexOf("data:") === 0 ? '<img class="mini-foto" src="' + esc(p.foto) + '" alt="Foto">' : '<a href="' + esc(p.foto) + '" target="_blank" rel="noopener">📷 Foto</a>') : "") +
+              (p.dniPdf ? (p.dniPdf.indexOf("http") === 0 ? '<a href="' + esc(p.dniPdf) + '" target="_blank" rel="noopener">📄 DNI</a>' : "<span>📄 DNI recibido</span>") : '<span class="txt-error">Sin DNI</span>') +
+              (p.pago && p.pago.comprobante ? (p.pago.comprobante.indexOf("data:") === 0 ? '<img class="mini-foto" src="' + esc(p.pago.comprobante) + '" alt="Captura del pago">' : '<a href="' + esc(p.pago.comprobante) + '" target="_blank" rel="noopener">🧾 Captura del pago</a>') : "") +
+              '</div><button class="btn-pago ' + (pend ? "confirmar" : "") + '" type="button" data-cod="' + esc(p.codigo) + '" data-monto="' + esc(pend ? p.pago.monto : p.mensualidad) + '" data-metodo="' + esc(pend ? p.pago.metodo : "Efectivo") + '" data-op="' + esc(pend ? p.pago.operacion : "") + '">' +
+              (pend ? "✔ Confirmar pago y enviar carnet" : "💵 Registrar pago del mes") + "</button>" : "") +
             '<div class="acciones"><select data-fila="' + p.fila + '">' + r.estados.map(function (e) { return "<option" + (e === p.estado ? " selected" : "") + ">" + esc(e) + "</option>"; }).join("") + "</select>" +
             (p.celular ? '<a class="wa" href="https://wa.me/51' + esc(String(p.celular).replace(/\D/g, "")) + '" target="_blank" rel="noopener">WhatsApp</a>' : "") +
             (p.codigo ? '<button class="reset" type="button" data-cod="' + esc(p.codigo) + '">Contraseña = DNI</button>' : "") + "</div></div>";
@@ -188,6 +223,27 @@
               if (!x.ok) return alert(x.error);
               var et = s.closest(".persona").querySelector(".estado"); et.textContent = s.value; et.className = "estado " + s.value.split(" ")[0];
               r.lista.forEach(function (p) { if (String(p.fila) === s.getAttribute("data-fila")) p.estado = s.value; });
+            });
+          });
+        });
+        // Pago: formulario corto dentro de la tarjeta (método, monto y n.° de operación)
+        Array.prototype.forEach.call(app.querySelectorAll(".btn-pago"), function (b) {
+          b.addEventListener("click", function () {
+            var caja = b.nextElementSibling;
+            if (caja && caja.classList.contains("form-pago")) { caja.remove(); return; }
+            var metodos = ["Efectivo", "Yape", "Plin", "Transferencia"], m0 = b.getAttribute("data-metodo") || "Efectivo";
+            b.insertAdjacentHTML("afterend", '<div class="form-pago"><div class="fila2"><div><label>Monto (S/)</label><input class="fp-monto" type="number" step="0.01" inputmode="decimal" value="' + esc(b.getAttribute("data-monto")) + '"></div>' +
+              '<div><label>Método</label><select class="fp-metodo">' + metodos.map(function (x) { return "<option" + (x === m0 ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select></div></div>" +
+              '<label>N.° de operación (opcional)</label><input class="fp-op" maxlength="30" value="' + esc(b.getAttribute("data-op")) + '">' +
+              '<button class="btn btn-naranja mt fp-guardar" type="button">Guardar pago</button><div class="fp-msg"></div></div>');
+            var f = b.nextElementSibling;
+            f.querySelector(".fp-guardar").addEventListener("click", function () {
+              var g = this; g.disabled = true; f.querySelector(".fp-msg").innerHTML = msg("ok", "Guardando y enviando el carnet…");
+              api("pago", { codigo: b.getAttribute("data-cod"), monto: f.querySelector(".fp-monto").value, metodo: f.querySelector(".fp-metodo").value,
+                operacion: f.querySelector(".fp-op").value.trim(), quien: localStorage.getItem("llr_admin_quien") || "" }).then(function (x) {
+                if (!x.ok) { g.disabled = false; f.querySelector(".fp-msg").innerHTML = msg("error", x.error); return; }
+                alert(x.mensaje); vistas.inscritos();
+              }).catch(function (e) { g.disabled = false; f.querySelector(".fp-msg").innerHTML = msg("error", e.message || "Sin conexión."); });
             });
           });
         });
