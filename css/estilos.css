@@ -285,6 +285,37 @@ h2{font-size:clamp(1.6rem,3vw,2.2rem);font-weight:800}
 .cal-grid span.vacio{border:0}
 .cal-grid span.asistio{background:#2EAD64;border-color:#2EAD64;color:#fff;font-weight:800}
 .cal-grid span.fuera{color:#c3c9cf}
+/* Racha del Área de alumnos */
+.racha{background:linear-gradient(135deg,#0E2A47,#1c3f66);color:#fff;border-radius:18px;padding:20px;margin:18px 0}
+.racha h4{margin:18px 0 10px;color:#F5821F;font-size:.95rem;letter-spacing:.06em;text-transform:uppercase}
+.racha-top{display:flex;gap:18px;align-items:center}
+.racha-fuego{flex:none;position:relative;width:96px;height:96px;border-radius:50%;background:rgba(255,255,255,.08);display:grid;place-items:center;filter:grayscale(1);opacity:.7}
+.racha-fuego.viva{filter:none;opacity:1;background:rgba(245,130,31,.18);box-shadow:0 0 0 4px rgba(245,130,31,.35)}
+.racha-fuego span{font-size:3rem;line-height:1}
+.racha-fuego b{position:absolute;bottom:-6px;right:-6px;background:#F5821F;color:#fff;border-radius:999px;min-width:38px;height:38px;display:grid;place-items:center;font-size:1.2rem;border:3px solid #0E2A47}
+.racha-fuego.viva span{animation:latido 1.6s ease-in-out infinite}
+@keyframes latido{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+.racha-texto h3{margin:0 0 4px;font-size:1.3rem}
+.racha-texto p{margin:0 0 10px;color:rgba(255,255,255,.85)}
+.racha-texto small{color:rgba(255,255,255,.75)}
+.racha-barra{height:10px;border-radius:999px;background:rgba(255,255,255,.15);overflow:hidden;margin-bottom:6px}
+.racha-barra i{display:block;height:100%;background:linear-gradient(90deg,#F5821F,#FFB347);border-radius:999px}
+.racha-mini{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.racha-mini div{background:rgba(255,255,255,.08);border-radius:12px;padding:10px;text-align:center;font-size:.8rem;color:rgba(255,255,255,.8)}
+.racha-mini b{display:block;font-size:1.3rem;color:#fff}
+.medallas{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.medalla{background:rgba(255,255,255,.06);border:1px dashed rgba(255,255,255,.25);border-radius:12px;padding:10px;text-align:center;opacity:.6}
+.medalla.ganada{opacity:1;border:1px solid #F5821F;background:rgba(245,130,31,.15)}
+.medalla span{display:block;font-size:1.7rem}
+.medalla b{display:block;font-size:.82rem}
+.medalla small{display:block;font-size:.7rem;color:rgba(255,255,255,.7)}
+.ranking{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.ranking li{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border-radius:10px;padding:8px 12px}
+.ranking li.yo{background:rgba(245,130,31,.25);border:1px solid #F5821F}
+.ranking .pos{width:32px;font-weight:800}
+.ranking b{margin-left:auto}
+.racha-nota{font-size:.78rem;color:rgba(255,255,255,.65);margin:14px 0 0}
+@media (max-width:640px){.racha-mini{grid-template-columns:repeat(2,1fr)}.racha-top{flex-direction:column;text-align:center}}
 .punto-verde{display:inline-block;width:12px;height:12px;border-radius:50%;background:#2EAD64;vertical-align:middle}
 .vence-carnet{display:inline-block;margin-top:6px;font-weight:700;font-size:.9rem;border-radius:999px;padding:4px 12px;background:#e8f6ee;color:var(--ok)}
 .vence-carnet.vencido{background:#fdecea;color:var(--error)}
