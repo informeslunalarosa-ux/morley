@@ -105,7 +105,8 @@
       var dias = {}; db.asistencia.forEach(function (r) { dias[r.fecha] = true; });
       return {
         ok: true, debeCambiar: !a.clave,
-        alumno: { codigo: a.codigo, nombres: a.nombres, apellidos: a.apellidos, area: a.area, ciclo: a.ciclo || C.CICLO, vence: a.vence || "" }, inicioCiclo: C.INICIO_CICLO,
+        alumno: { codigo: a.codigo, nombres: a.nombres, apellidos: a.apellidos, area: a.area, grado: a.grado, carrera: a.carrera, ciclo: a.ciclo || C.CICLO, vence: a.vence || "" }, inicioCiclo: C.INICIO_CICLO,
+        materiales: (db.materiales || []).filter(function (m) { return m.para === "Todos" || m.para === grupoCiclo(a.ciclo || C.CICLO); }).slice().reverse(),
         asistencias: db.asistencia.filter(function (r) { return r.codigo === a.codigo; }),
         diasClase: Object.keys(dias).length,
         notas: db.notas.filter(function (r) { return r.codigo === a.codigo; }),
@@ -117,7 +118,8 @@
       (db.asistencia || []).forEach(function (r) { dias[r.fecha] = true; (porAlumno[r.codigo] = porAlumno[r.codigo] || {})[r.fecha] = true; });
       var diasClase = Object.keys(dias).sort(), mia = calcularRacha(diasClase, porAlumno[codigo] || {}, hoy);
       var sims = (db.simulacros || []).filter(function (s) { return s.codigo === codigo; });
-      var ranking = (db.alumnos || []).filter(function (x) { return (x.estado || "Activo") === "Activo"; }).map(function (x) {
+      var yo = (db.alumnos || []).filter(function (x) { return x.codigo === codigo; })[0] || {}, grupo = grupoCiclo(yo.ciclo || C.CICLO);
+      var ranking = (db.alumnos || []).filter(function (x) { return (x.estado || "Activo") === "Activo" && grupoCiclo(x.ciclo || C.CICLO) === grupo; }).map(function (x) {
         return { codigo: x.codigo, nombre: String(x.nombres).split(" ")[0] + " " + String(x.apellidos || "").charAt(0) + ".", racha: calcularRacha(diasClase, porAlumno[x.codigo] || {}, hoy).actual };
       }).sort(function (x, y) { return y.racha - x.racha; });
       var puesto = 0; ranking.forEach(function (r, i) { if (r.codigo === codigo) puesto = i + 1; });
@@ -417,6 +419,10 @@
   }
 
   // Mensualidad de cada ciclo: la usan las tarjetas de Ciclos y el pago de la matrícula (igual que CONFIG.PRECIOS en Codigo.gs)
+  var CICLO_ESCOLAR = "Ciclo Escolar";   // este ciclo tiene su propio formulario de inscripción y su carnet muestra el grado
+  var CICLO_UNIV = "Ciclo Universitario"; // solo acceso al Área de alumnos (materiales y notas), sin carnet ni asistencia
+  // Grupos para materiales y ranking: Verano Intensivo y Regular forman «Preuniversitario» (igual que grupoDe en Codigo.gs)
+  function grupoCiclo(c) { return c === CICLO_ESCOLAR || c === CICLO_UNIV ? c : "Preuniversitario"; }
   var PRECIO_CICLO = {}; PRECIO_CICLO[C.CICLO] = 220; PRECIO_CICLO["Ciclo Regular"] = 250; PRECIO_CICLO["Ciclo Escolar"] = 210;
   function montoMatricula(ciclo) { return PRECIO_CICLO[ciclo] + (C.MATRICULA_GRATIS ? 0 : (C.MATRICULA || 0)); }
 
@@ -433,7 +439,7 @@
             : '<div class="precio-antes vacio" aria-hidden="true"><s>S/ 000</s> <span class="oferta">Oferta</span></div>') +
           '<div class="precio">' + c.p + " <small>" + c.s + "</small></div>" +
           (c.grados ? '<div class="grados"><b>Grados de secundaria</b><div>' + c.grados.map(function (g) { return "<span>" + g + "</span>"; }).join("") + "</div></div>" : "") + "<ul>" +
-          c.l.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul><a class="btn ' + (c.dest ? "btn-naranja" : "btn-azul") + '" href="#/matricula">Inscribirme</a></div>';
+          c.l.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul><a class="btn ' + (c.dest ? "btn-naranja" : "btn-azul") + '" href="#/matricula?ciclo=' + encodeURIComponent(c.n) + '">Inscribirme</a></div>';
       }).join("") + "</div>" + otrosServicios() + "</div></section>";
   }
 
@@ -630,9 +636,25 @@
 
   vistas["/matricula"] = function () {
     archivosMatricula = { foto: "", dniPdf: "", comprobante: "" };
-    var ciclos = Object.keys(PRECIO_CICLO);
-    app.innerHTML = cabezaPagina("Inscripción online", "Completa tus datos, sube tu foto y tu DNI, y registra tu pago. Cuando confirmemos el pago te enviaremos tu carnet con foto y QR.") +
-      '<section class="pagina"><div class="contenedor"><form class="formulario" id="form-matricula" novalidate>' +
+    // #/matricula?ciclo=Ciclo%20Escolar abre el formulario escolar; sin parámetro (o con otro ciclo), el preuniversitario
+    var mc = location.hash.match(/[?&]ciclo=([^&]+)/), pedido = mc ? decodeURIComponent(mc[1]) : "";
+    var escolar = pedido === CICLO_ESCOLAR;
+    var ciclos = Object.keys(PRECIO_CICLO).filter(function (c) { return escolar ? c === CICLO_ESCOLAR : c !== CICLO_ESCOLAR; });
+    var academicos = escolar
+      ? campo("colegio", "Colegio donde estudia", input("colegio", "text")) +
+        campo("grado", "Grado que cursa", select("grado", ["1.° de secundaria", "2.° de secundaria", "3.° de secundaria", "4.° de secundaria", "5.° de secundaria"]))
+      : campo("colegio", "Colegio de procedencia", input("colegio", "text")) +
+        campo("grado", "Grado", select("grado", ["1.° de secundaria", "2.° de secundaria", "3.° de secundaria", "4.° de secundaria", "5.° de secundaria", "Egresado"])) +
+        campo("area", "Área", select("area", ["Ingenierías", "Sociales", "Biomédicas"]), { ayuda: "Elige el área de la carrera a la que postulas." }) +
+        campo("universidad", "Universidad a la que postulas", select("universidad", ["UNA Puno", "UNAJ Juliaca", "UNSA Arequipa", "UNI Lima", "UNSAAC Cusco", "Beca 18 u otra beca", "Instituto (pedagógico, de deporte u otro)", "Otra"])) +
+        campo("carrera", "Carrera a la que postulas", input("carrera", "text"), { ancho: true });
+    app.innerHTML = cabezaPagina(escolar ? "Inscripción · Ciclo Escolar" : "Inscripción · Preuniversitario",
+        escolar ? "Para escolares de 1.° a 5.° de secundaria. Completa los datos del estudiante y de su apoderado, sube su foto y su DNI, y registra el pago. Cuando lo confirmemos te enviaremos su carnet con foto y QR."
+          : "Completa tus datos, sube tu foto y tu DNI, y registra tu pago. Cuando confirmemos el pago te enviaremos tu carnet con foto y QR.") +
+      '<section class="pagina"><div class="contenedor">' +
+      '<p class="cambiar-form">' + (escolar ? '¿Te preparas para la universidad? <a href="#/matricula">Inscríbete en un ciclo preuniversitario</a>'
+        : '¿Estás en el colegio y buscas refuerzo escolar? <a href="#/matricula?ciclo=' + encodeURIComponent(CICLO_ESCOLAR) + '">Inscríbete en el Ciclo Escolar</a>') + "</p>" +
+      '<form class="formulario" id="form-matricula" novalidate>' +
       "<fieldset><legend>Datos del estudiante</legend><div class=\"campos\">" +
       campo("nombres", "Nombres", input("nombres", "text", 'autocomplete="given-name"')) +
       campo("apellidos", "Apellidos", input("apellidos", "text", 'autocomplete="family-name"')) +
@@ -644,14 +666,10 @@
       campo("correo2", "Confirma tu correo", input("correo2", "email", 'autocomplete="off"'), { error: "Los correos no coinciden." }) +
       "</div></fieldset>" +
       "<fieldset><legend>Datos académicos</legend><div class=\"campos\">" +
-      campo("colegio", "Colegio de procedencia", input("colegio", "text")) +
-      campo("grado", "Grado", select("grado", ["1.° de secundaria", "2.° de secundaria", "3.° de secundaria", "4.° de secundaria", "5.° de secundaria", "Egresado"])) +
-      campo("area", "Área", select("area", ["Ingenierías", "Sociales", "Biomédicas"]), { ayuda: "Elige el área de la carrera a la que postulas." }) +
-      campo("universidad", "Universidad a la que postulas", select("universidad", ["UNA Puno", "UNAJ Juliaca", "UNSA Arequipa", "UNI Lima", "UNSAAC Cusco", "Beca 18 u otra beca", "Instituto (pedagógico, de deporte u otro)", "Otra"])) +
-      campo("carrera", "Carrera a la que postulas", input("carrera", "text"), { ancho: true }) +
+      academicos +
       "</div></fieldset>" +
       "<fieldset><legend>Datos del padre, madre o apoderado</legend><div class=\"campos\">" +
-      campo("apoderado", "Nombre completo", input("apoderado", "text"), { ayuda: "Obligatorio si el estudiante es menor de 18 años." }) +
+      campo("apoderado", "Nombre completo", input("apoderado", "text"), { ayuda: escolar ? "Obligatorio." : "Obligatorio si el estudiante es menor de 18 años." }) +
       campo("celApoderado", "Celular", input("celApoderado", "tel", 'inputmode="numeric" maxlength="9"'), { error: "Ingresa un celular de 9 dígitos que empiece en 9." }) +
       campo("comoSeEntero", "¿Cómo te enteraste de Luna La Rosa?", select("comoSeEntero", ["Facebook", "TikTok", "Instagram", "Radio", "Simulacro gratuito", "Un amigo o familiar", "En mi colegio", "Afiche o volante", "Otro"]), { ancho: true }) +
       "</div></fieldset>" +
@@ -662,7 +680,7 @@
       '<span class="ayuda" id="nombre-dni">Máximo 4 MB.</span><span class="error">Sube el PDF de tu DNI (máximo 4 MB).</span></div>' +
       "</div></fieldset>" +
       "<fieldset><legend>Ciclo y pago</legend><div class=\"campos\">" +
-      campo("ciclo", "Ciclo", '<select id="ciclo" name="ciclo">' + ciclos.map(function (c) { return "<option value=\"" + esc(c) + "\">" + esc(c) + " — " + soles(PRECIO_CICLO[c]) + " al mes</option>"; }).join("") + "</select>") +
+      campo("ciclo", "Ciclo", '<select id="ciclo" name="ciclo">' + ciclos.map(function (c) { return "<option value=\"" + esc(c) + "\"" + (c === pedido ? " selected" : "") + ">" + esc(c) + " — " + soles(PRECIO_CICLO[c]) + " al mes</option>"; }).join("") + "</select>") +
       campo("metodoPago", "¿Cómo pagarás?", '<select id="metodoPago" name="metodoPago"><option>Yape</option><option>Plin</option><option>Transferencia</option><option>Efectivo</option></select>') +
       '<div class="campo ancho" id="info-pago"></div>' +
       '<div class="campo" id="c-comprobante"><label for="comprobante">Captura del pago (Yape, Plin o transferencia)</label><label class="subir"><input id="comprobante" type="file" accept="image/*">🧾 Elegir captura</label>' +
@@ -705,6 +723,7 @@
     UNIV.cursos.forEach(function (g) { todos = todos.concat(g[1]); });
     app.innerHTML = cabezaPagina("Ciclo Universitario", "Clases de reforzamiento y clases prácticas para estudiantes universitarios.") +
       '<section class="pagina"><div class="contenedor">' +
+      '<p class="cambiar-form">¿Ya eres alumno del Ciclo Universitario? <a href="#/alumnos">Entra al Área de alumnos</a> para ver tus libros y materiales.</p>' +
       '<div class="univ-info">' +
       '<div class="univ-dato precio-univ"><small>Inversión</small><strong>' + UNIV.precio + "</strong><p>" + UNIV.periodo + "</p></div>" +
       '<div class="univ-dato"><small>Modalidad</small><strong>Virtual o presencial</strong><p>Tú eliges cómo llevar tus clases.</p></div>' +
@@ -785,12 +804,14 @@
 
   function validar(d) {
     var errores = {};
-    ["nombres", "apellidos", "fechaNacimiento", "distrito", "colegio", "grado", "area", "universidad", "carrera", "comoSeEntero"].forEach(function (k) { if (!d[k]) errores[k] = true; });
+    var escolar = d.ciclo === CICLO_ESCOLAR;
+    (escolar ? ["nombres", "apellidos", "fechaNacimiento", "distrito", "colegio", "grado", "comoSeEntero"]
+      : ["nombres", "apellidos", "fechaNacimiento", "distrito", "colegio", "grado", "area", "universidad", "carrera", "comoSeEntero"]).forEach(function (k) { if (!d[k]) errores[k] = true; });
     if (!/^\d{8}$/.test(d.dni)) errores.dni = true;
     if (!/^9\d{8}$/.test(d.celular)) errores.celular = true;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.correo)) errores.correo = true;
     if (d.correo !== d.correo2) errores.correo2 = true;
-    var menor = d.fechaNacimiento && edad(d.fechaNacimiento) < 18;
+    var menor = escolar || (d.fechaNacimiento && edad(d.fechaNacimiento) < 18);
     if (menor && !d.apoderado) errores.apoderado = true;
     if ((menor || d.celApoderado) && !/^9\d{8}$/.test(d.celApoderado)) errores.celApoderado = true;
     if (!archivosMatricula.foto) errores.foto = true;
@@ -897,7 +918,7 @@
         '<button class="btn btn-azul" type="button" id="btn-reset-demo">Restablecer</button></div><div id="msg-reset"></div></details>' : "") +
       "</form>" +
       '<aside class="alumno-beneficios"><h3>¿Aún no eres alumno?</h3><p>Al matricularte en Luna La Rosa tienes acceso a:</p><ul>' +
-      "<li>Simulacros exclusivos tipo admisión, además de los simulacros libres.</li><li>Tus notas y tu asistencia, al día.</li><li>Tu carnet virtual con QR.</li></ul>" +
+      "<li>Simulacros exclusivos tipo admisión, además de los simulacros libres.</li><li>Libros, prácticas y videos de tu ciclo.</li><li>Tus notas y tu asistencia, al día.</li><li>Tu carnet virtual con QR.</li></ul>" +
       '<a class="btn btn-azul" href="#/matricula">Inscripción online</a></aside></div></section>';
     activarOjos();
     if (MODO_DEMO) $("#btn-reset-demo").addEventListener("click", function () {
@@ -1064,28 +1085,47 @@
     });
   }
 
+  // Materiales del ciclo (links que la academia sube desde la app de administrativos), agrupados por curso
+  var ICONO_MATERIAL = { Libro: "📘", PDF: "📄", Video: "🎬", "Práctica": "✏️", Otro: "🔗" };
+  function seccionMateriales(lista, ciclo) {
+    lista = lista.filter(function (m) { return /^https?:\/\//i.test(m.enlace || ""); });
+    var cab = '<h3 class="mat-titulo">📚 Materiales · ' + esc(grupoCiclo(ciclo)) + "</h3>";
+    if (!lista.length) return cab + '<p class="mat-vacio">Aún no hay materiales para tu ciclo. Aquí aparecerán los libros, prácticas y videos que suba la academia.</p>';
+    var orden = [], porCurso = {};
+    lista.forEach(function (m) { var c = m.curso || "General"; if (!porCurso[c]) { porCurso[c] = []; orden.push(c); } porCurso[c].push(m); });
+    return cab + '<div class="materiales">' + orden.map(function (c) {
+      return '<div class="mat-curso"><h4>' + esc(c) + " <small>" + porCurso[c].length + "</small></h4><ul>" + porCurso[c].map(function (m) {
+        return '<li><a href="' + esc(m.enlace) + '" target="_blank" rel="noopener noreferrer"><span class="mat-ic" aria-hidden="true">' + (ICONO_MATERIAL[m.tipo] || "🔗") + "</span>" +
+          "<span><b>" + esc(m.titulo) + "</b><small>" + esc(m.tipo || "Enlace") + (m.fecha ? " · " + esc(String(m.fecha).split("-").reverse().join("/")) : "") + "</small></span></a></li>";
+      }).join("") + "</ul></div>";
+    }).join("") + "</div>";
+  }
+
   function pintarPanel(r, s) {
     var a = r.alumno, asis = r.asistencias || [], notas = r.notas || [];
     var pct = r.diasClase ? Math.round(asis.length / r.diasClase * 100) : null;
     var prom = notas.length ? (notas.reduce(function (t, n) { return t + Number(n.nota); }, 0) / notas.length).toFixed(1) : null;
-    var exs = simulacrosExclusivos();
+    var exs = simulacrosExclusivos(), ciclo = a.ciclo || C.CICLO, univ = ciclo === CICLO_UNIV;
     app.innerHTML = cabezaPagina("Área de alumnos", "Hola, " + esc(a.nombres) + ". Este espacio es solo para ti.") +
       '<section class="pagina"><div class="contenedor panel-alumno">' +
-      '<div class="panel-cab"><div><h2>' + esc(a.nombres + " " + a.apellidos) + '</h2><p style="color:var(--gris);margin:0">Código ' + esc(a.codigo) + " · " + esc(a.area || "") + " · " + esc(a.ciclo || C.CICLO) + "</p>" +
-      (a.vence ? '<span class="vence-carnet' + (fechaLocal() > a.vence ? " vencido" : "") + '">Carnet ' + (fechaLocal() > a.vence ? "vencido el " : "vigente hasta el ") + esc(a.vence.split("-").reverse().join("/")) + "</span>" : "") + "</div>" +
+      '<div class="panel-cab"><div><h2>' + esc(a.nombres + " " + a.apellidos) + '</h2><p style="color:var(--gris);margin:0">' + esc(["Código " + a.codigo, ciclo === CICLO_ESCOLAR ? a.grado : univ ? a.carrera : a.area, ciclo].filter(Boolean).join(" · ")) + "</p>" +
+      (a.vence && !univ ? '<span class="vence-carnet' + (fechaLocal() > a.vence ? " vencido" : "") + '">Carnet ' + (fechaLocal() > a.vence ? "vencido el " : "vigente hasta el ") + esc(a.vence.split("-").reverse().join("/")) + "</span>" : "") + "</div>" +
       '<button class="btn btn-borde-azul" id="btn-salir" type="button">Cerrar sesión</button></div>' +
-      (r.racha ? seccionRacha(r.racha) : "") +
-      '<div class="resumen"><div><strong>' + asis.length + "</strong>días asistidos</div><div><strong>" + (pct == null ? "—" : pct + " %") + "</strong>asistencia</div><div><strong>" + (prom || "—") + "</strong>promedio</div></div>" +
-      '<h3>Simulacros exclusivos para alumnos</h3>' + tarjetasExclusivos(exs) +
-      '<p style="margin-top:10px"><a href="#/exclusivos">Ir a la pestaña de simulacros exclusivos →</a></p>' +
+      // Ciclo Universitario: solo materiales y notas (no tiene carnet, asistencia ni simulacros de admisión)
+      (univ ? seccionMateriales(r.materiales || [], ciclo) :
+        (r.racha ? seccionRacha(r.racha) : "") +
+        '<div class="resumen"><div><strong>' + asis.length + "</strong>días asistidos</div><div><strong>" + (pct == null ? "—" : pct + " %") + "</strong>asistencia</div><div><strong>" + (prom || "—") + "</strong>promedio</div></div>" +
+        seccionMateriales(r.materiales || [], ciclo) +
+        '<h3>Simulacros exclusivos para alumnos</h3>' + tarjetasExclusivos(exs) +
+        '<p style="margin-top:10px"><a href="#/exclusivos">Ir a la pestaña de simulacros exclusivos →</a></p>') +
       "<h3>Notas</h3>" + (notas.length ? '<table class="tabla"><thead><tr><th>Fecha</th><th>Evaluación</th><th>Curso</th><th>Nota</th></tr></thead><tbody>' +
         notas.map(function (n) { return "<tr><td>" + esc(n.fecha) + "</td><td>" + esc(n.evaluacion) + "</td><td>" + esc(n.curso) + "</td><td><strong>" + esc(n.nota) + "</strong></td></tr>"; }).join("") + "</tbody></table>"
         : "<p>Aún no hay notas registradas.</p>") +
-      '<h3 style="margin-top:28px">Asistencia</h3>' + calendariosAsistencia(asis, r.inicioCiclo || C.INICIO_CICLO) +
-      '<p style="font-size:.85rem;color:var(--gris)"><span class="punto-verde"></span> Asistió · los días en blanco no asistió o no hubo clases.</p>' +
+      (univ ? "" : '<h3 style="margin-top:28px">Asistencia</h3>' + calendariosAsistencia(asis, r.inicioCiclo || C.INICIO_CICLO) +
+        '<p style="font-size:.85rem;color:var(--gris)"><span class="punto-verde"></span> Asistió · los días en blanco no asistió o no hubo clases.</p>') +
       '<div class="panel-extras"><details class="panel-clave"><summary>Cambiar mi contraseña</summary><form id="form-clave" novalidate>' + formClave(true) +
       '<button class="btn btn-azul" type="submit">Guardar contraseña</button></form></details>' +
-      '<p><button class="btn btn-azul" id="btn-reenviar" type="button">Reenviar mi carnet al correo</button> <span id="msg-reenviar"></span></p></div>' +
+      (univ ? "" : '<p><button class="btn btn-azul" id="btn-reenviar" type="button">Reenviar mi carnet al correo</button> <span id="msg-reenviar"></span></p>') + "</div>" +
       "</div></section>";
     activarOjos();
     $("#btn-salir").addEventListener("click", function () { guardarSesion(null); pintarLogin(); window.scrollTo(0, 0); });
@@ -1093,7 +1133,7 @@
       ev.preventDefault();
       enviarClave(s, function (msg) { msg.innerHTML = msgHtml("ok", "Listo, tu contraseña se cambió."); $("#form-clave").reset(); });
     });
-    $("#btn-reenviar").addEventListener("click", function () {
+    if ($("#btn-reenviar")) $("#btn-reenviar").addEventListener("click", function () {
       var b = this; b.disabled = true;
       api.llamar("reenviarCarnet", { codigo: s.codigo, sesion: s.sesion }).then(function (x) {
         $("#msg-reenviar").textContent = x.ok ? (x.mensaje || "Listo, revisa tu correo.") : (x.error || "No se pudo enviar.");
