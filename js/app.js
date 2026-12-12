@@ -33,13 +33,13 @@
     return "https://quickchart.io/qr?size=300&margin=1&text=" + encodeURIComponent(texto);
   }
 
-  // Código: PREFIJO + últimos 4 dígitos del DNI; si ya lo tiene otro alumno, se suma 1.
+  // Código: prefijo del ciclo (202701 preuniversitario, 202702 escolar, 202703 universitario) + últimos 4 dígitos del DNI; si ya lo tiene otro alumno, se suma 1.
   // (El servidor aplica la misma regla y es quien decide el código final.)
-  function generarCodigo(dni, ocupados) {
-    var base = parseInt(dni.slice(-4), 10);
+  function generarCodigo(dni, ocupados, ciclo) {
+    var base = parseInt(dni.slice(-4), 10), prefijo = (C.PREFIJOS || {})[grupoCiclo(ciclo || C.CICLO)] || "202701";
     for (var i = 0; i < 10000; i++) {
       var n = (base + i) % 10000;
-      var cod = C.PREFIJO_CODIGO + ("000" + n).slice(-4);
+      var cod = prefijo + ("000" + n).slice(-4);
       if (!ocupados[cod]) return cod;
     }
     throw new Error("No hay códigos libres");
@@ -92,7 +92,7 @@
       var previo = db.alumnos.filter(function (a) { return a.dni === d.dni; })[0];
       if (previo) return Promise.resolve({ ok: false, error: "Este DNI ya está matriculado con el código " + previo.codigo + "." });
       var ocupados = {}; db.alumnos.forEach(function (a) { ocupados[a.codigo] = true; });
-      var codigo = generarCodigo(d.dni, ocupados);
+      var codigo = generarCodigo(d.dni, ocupados, d.ciclo);
       var token = tokenAleatorio(), monto = montoMatricula(d.ciclo);
       // En demostración no se guarda el PDF del DNI (ocupa mucho); la foto y la captura sí, para probar la app de administrativos
       var reg = Object.assign({}, d, { codigo: codigo, token: token, fecha: new Date().toISOString(), estado: "Pendiente de pago", monto: monto.toFixed(2), dniPdf: d.dniPdf ? "(PDF recibido)" : "" });

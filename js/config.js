@@ -22,7 +22,8 @@ window.MORLEY_CONFIG = {
   CICLO: "Ciclo Verano Intensivo 2027",
   INICIO_CLASES: "4 de enero de 2027",
   INICIO_CICLO: "2027-01-04",       // el carnet del 1.er mes vence el mismo día del mes siguiente (4 de febrero)
-  PREFIJO_CODIGO: "202701",
+  // Código de alumno = prefijo del ciclo + últimos 4 dígitos del DNI (igual que en apps-script/Codigo.gs)
+  PREFIJOS: { "Preuniversitario": "202701", "Ciclo Escolar": "202702", "Ciclo Universitario": "202703" },
 
   // 4) Pago de la matrícula (igual que en apps-script/Codigo.gs)
   MATRICULA: 30,
