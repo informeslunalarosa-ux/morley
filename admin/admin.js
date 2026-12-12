@@ -112,7 +112,7 @@
         var ex = x.alumnos.filter(function (z) { return z.dni === u.dni && z.ciclo === "Ciclo Universitario"; })[0];
         if (!ex) {
           var base = parseInt(String(u.dni).slice(-4), 10) || 0, cod;
-          for (var k = 0; k < 10000; k++) { cod = (C.PREFIJO_CODIGO || "202701") + ("000" + ((base + k) % 10000)).slice(-4); if (!x.alumnos.some(function (z) { return z.codigo === cod; })) break; }
+          for (var k = 0; k < 10000; k++) { cod = ((C.PREFIJOS || {})["Ciclo Universitario"] || "202703") +("000" + ((base + k) % 10000)).slice(-4); if (!x.alumnos.some(function (z) { return z.codigo === cod; })) break; }
           ex = { codigo: cod, fecha: new Date().toISOString(), nombres: u.nombres, apellidos: u.apellidos, dni: u.dni, celular: u.celular, correo: u.correo,
             grado: u.semestre, universidad: u.universidad, carrera: u.carrera, estado: "Activo", ciclo: "Ciclo Universitario", token: "" };
           x.alumnos.push(ex);
