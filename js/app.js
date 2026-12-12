@@ -49,6 +49,29 @@
     return Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
   }
 
+  // ---------- Racha (igual que en apps-script/Codigo.gs) ----------
+  function calcularRacha(diasClase, asistio, hoy) {
+    var actual = 0, mejor = 0, corrida = 0;
+    diasClase.forEach(function (d) { if (asistio[d]) { corrida++; if (corrida > mejor) mejor = corrida; } else corrida = 0; });
+    for (var i = diasClase.length - 1; i >= 0; i--) {
+      if (asistio[diasClase[i]]) actual++;
+      else if (diasClase[i] === hoy && actual === 0) continue;   // hoy todavía puede llegar
+      else break;
+    }
+    return { actual: actual, mejor: mejor };
+  }
+  function semanaDe(iso) {
+    var p = iso.split("-"), f = new Date(+p[0], +p[1] - 1, +p[2]), lunes = new Date(f.getFullYear(), f.getMonth(), f.getDate() - ((f.getDay() + 6) % 7));
+    return Math.round((lunes - new Date(2024, 0, 1)) / 604800000);
+  }
+  function rachaSimulacros(fechas, hoy) {
+    var semanas = {}; fechas.forEach(function (f) { semanas[semanaDe(f)] = true; });
+    var s = semanaDe(hoy), n = 0;
+    if (!semanas[s]) s--;
+    while (semanas[s]) { n++; s--; }
+    return n;
+  }
+
   // ---------- API (real o demostración) ----------
   var api = {
     llamar: function (accion, datos) {
@@ -85,8 +108,28 @@
         alumno: { codigo: a.codigo, nombres: a.nombres, apellidos: a.apellidos, area: a.area, ciclo: a.ciclo || C.CICLO, vence: a.vence || "" }, inicioCiclo: C.INICIO_CICLO,
         asistencias: db.asistencia.filter(function (r) { return r.codigo === a.codigo; }),
         diasClase: Object.keys(dias).length,
-        notas: db.notas.filter(function (r) { return r.codigo === a.codigo; })
+        notas: db.notas.filter(function (r) { return r.codigo === a.codigo; }),
+        racha: this._racha(db, a.codigo)
       };
+    },
+    _racha: function (db, codigo) {
+      var hoy = fechaLocal(), dias = {}, porAlumno = {};
+      (db.asistencia || []).forEach(function (r) { dias[r.fecha] = true; (porAlumno[r.codigo] = porAlumno[r.codigo] || {})[r.fecha] = true; });
+      var diasClase = Object.keys(dias).sort(), mia = calcularRacha(diasClase, porAlumno[codigo] || {}, hoy);
+      var sims = (db.simulacros || []).filter(function (s) { return s.codigo === codigo; });
+      var ranking = (db.alumnos || []).filter(function (x) { return (x.estado || "Activo") === "Activo"; }).map(function (x) {
+        return { codigo: x.codigo, nombre: String(x.nombres).split(" ")[0] + " " + String(x.apellidos || "").charAt(0) + ".", racha: calcularRacha(diasClase, porAlumno[x.codigo] || {}, hoy).actual };
+      }).sort(function (x, y) { return y.racha - x.racha; });
+      var puesto = 0; ranking.forEach(function (r, i) { if (r.codigo === codigo) puesto = i + 1; });
+      return { actual: mia.actual, mejor: mia.mejor, asistidos: Object.keys(porAlumno[codigo] || {}).length, diasClase: diasClase.length,
+        simulacros: sims.length, semanasSimulacro: rachaSimulacros(sims.map(function (s) { return s.fecha; }), hoy),
+        ranking: ranking.slice(0, 10).map(function (r) { return { nombre: r.nombre, racha: r.racha, yo: r.codigo === codigo }; }), puesto: puesto, total: ranking.length };
+    },
+    guardarSimulacro: function (d) {
+      var db = this._leer(), a = this._deSesion(db, d);
+      if (!a) return Promise.resolve(this._vencida);
+      db.simulacros = db.simulacros || []; db.simulacros.push({ codigo: a.codigo, fecha: fechaLocal(), examen: d.examen, nota: d.nota });
+      this._guardar(db); return Promise.resolve({ ok: true });
     },
     _deSesion: function (db, d) {
       var s = (db.sesiones || {})[d.sesion];
@@ -899,6 +942,44 @@
     }).catch(function (e) { msg.innerHTML = msgHtml("error", e.message || "Error de conexión."); });
   }
 
+  // ----- Racha: incentivo solo para alumnos (asistencia seguida, simulacros, medallas y ranking) -----
+  var MEDALLAS = [
+    { id: "a3", ico: "🔥", nombre: "Encendido", texto: "3 días seguidos", ok: function (r) { return r.mejor >= 3; } },
+    { id: "a5", ico: "⚡", nombre: "Constante", texto: "5 días seguidos", ok: function (r) { return r.mejor >= 5; } },
+    { id: "a10", ico: "🚀", nombre: "Imparable", texto: "10 días seguidos", ok: function (r) { return r.mejor >= 10; } },
+    { id: "a20", ico: "🏅", nombre: "Leyenda", texto: "20 días seguidos", ok: function (r) { return r.mejor >= 20; } },
+    { id: "a30", ico: "🌕", nombre: "Luna llena", texto: "30 días seguidos", ok: function (r) { return r.mejor >= 30; } },
+    { id: "s1", ico: "📝", nombre: "Primer simulacro", texto: "Rinde 1 simulacro", ok: function (r) { return r.simulacros >= 1; } },
+    { id: "s5", ico: "📚", nombre: "Practicante", texto: "Rinde 5 simulacros", ok: function (r) { return r.simulacros >= 5; } },
+    { id: "s10", ico: "🎯", nombre: "Maratonista", texto: "Rinde 10 simulacros", ok: function (r) { return r.simulacros >= 10; } },
+    { id: "top", ico: "🏆", nombre: "Podio", texto: "Top 3 del ranking", ok: function (r) { return r.puesto > 0 && r.puesto <= 3 && r.actual > 0; } }
+  ];
+  var METAS = [3, 5, 10, 20, 30];
+  function seccionRacha(r) {
+    var meta = METAS.filter(function (m) { return m > r.actual; })[0];
+    var progreso = meta ? Math.round(r.actual / meta * 100) : 100;
+    var ganadas = MEDALLAS.filter(function (m) { return m.ok(r); }).length;
+    var frase = r.actual === 0 ? "Empieza hoy tu racha: ven a clases y regístrate con tu carnet."
+      : r.actual >= 10 ? "¡Estás imparable! No la rompas." : "¡Vas muy bien! Mañana suma un día más.";
+    return '<div class="racha">' +
+      '<div class="racha-top"><div class="racha-fuego' + (r.actual ? " viva" : "") + '"><span>🔥</span><b>' + r.actual + "</b></div>" +
+        '<div class="racha-texto"><h3>' + (r.actual === 1 ? "1 día seguido" : r.actual + " días seguidos") + " asistiendo</h3><p>" + frase + "</p>" +
+        '<div class="racha-barra"><i style="width:' + progreso + '%"></i></div>' +
+        "<small>" + (meta ? "Te faltan " + (meta - r.actual) + (meta - r.actual === 1 ? " día" : " días") + " para la medalla de " + meta + " días" : "¡Llegaste a la meta máxima!") +
+        " · Récord: " + r.mejor + (r.mejor === 1 ? " día" : " días") + "</small></div></div>" +
+      '<div class="racha-mini"><div><b>📝 ' + r.semanasSimulacro + "</b>" + (r.semanasSimulacro === 1 ? "semana seguida" : "semanas seguidas") + " con simulacro</div>" +
+        "<div><b>" + r.simulacros + "</b>simulacros rendidos</div><div><b>" + ganadas + " / " + MEDALLAS.length + "</b>medallas</div>" +
+        "<div><b>" + (r.puesto ? r.puesto + "°" : "—") + "</b>de " + r.total + " en el ranking</div></div>" +
+      '<h4>Medallas</h4><div class="medallas">' + MEDALLAS.map(function (m) {
+        var si = m.ok(r);
+        return '<div class="medalla' + (si ? " ganada" : "") + '" title="' + esc(m.texto) + '"><span>' + (si ? m.ico : "🔒") + "</span><b>" + esc(m.nombre) + "</b><small>" + esc(m.texto) + "</small></div>";
+      }).join("") + "</div>" +
+      (r.ranking && r.ranking.length ? '<h4>Ranking de rachas</h4><ol class="ranking">' + r.ranking.map(function (x, i) {
+        return '<li class="' + (x.yo ? "yo" : "") + '"><span class="pos">' + (["🥇", "🥈", "🥉"][i] || (i + 1) + ".") + "</span><span>" + esc(x.nombre) + (x.yo ? " (tú)" : "") + "</span><b>🔥 " + x.racha + "</b></li>";
+      }).join("") + "</ol>" : "") +
+      '<p class="racha-nota">La racha cuenta los días de clase seguidos en que registras tu ingreso con el carnet. Si faltas un día de clase, vuelve a empezar. Los simulacros cuentan cuando los rindes con tu sesión iniciada.</p></div>';
+  }
+
   // Calendario de asistencia por mes (como el reporte en PDF): días asistidos en verde
   var MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
   function calendariosAsistencia(asis, inicio) {
@@ -993,6 +1074,7 @@
       '<div class="panel-cab"><div><h2>' + esc(a.nombres + " " + a.apellidos) + '</h2><p style="color:var(--gris);margin:0">Código ' + esc(a.codigo) + " · " + esc(a.area || "") + " · " + esc(a.ciclo || C.CICLO) + "</p>" +
       (a.vence ? '<span class="vence-carnet' + (fechaLocal() > a.vence ? " vencido" : "") + '">Carnet ' + (fechaLocal() > a.vence ? "vencido el " : "vigente hasta el ") + esc(a.vence.split("-").reverse().join("/")) + "</span>" : "") + "</div>" +
       '<button class="btn btn-borde-azul" id="btn-salir" type="button">Cerrar sesión</button></div>' +
+      (r.racha ? seccionRacha(r.racha) : "") +
       '<div class="resumen"><div><strong>' + asis.length + "</strong>días asistidos</div><div><strong>" + (pct == null ? "—" : pct + " %") + "</strong>asistencia</div><div><strong>" + (prom || "—") + "</strong>promedio</div></div>" +
       '<h3>Simulacros exclusivos para alumnos</h3>' + tarjetasExclusivos(exs) +
       '<p style="margin-top:10px"><a href="#/exclusivos">Ir a la pestaña de simulacros exclusivos →</a></p>' +
@@ -1196,7 +1278,7 @@
   $("#anio").textContent = new Date().getFullYear();
   $("#wa-flotante").href = waLink();
   // Módulos extra (por ejemplo, js/simulacro.js) registran sus propias páginas aquí
-  (window.LLR_PLUGINS || []).forEach(function (p) { p({ vistas: vistas, esc: esc, cabezaPagina: cabezaPagina, waLink: waLink, app: app, C: C }); });
+  (window.LLR_PLUGINS || []).forEach(function (p) { p({ vistas: vistas, esc: esc, cabezaPagina: cabezaPagina, waLink: waLink, app: app, C: C, api: api }); });
   window.addEventListener("hashchange", enrutar);
   enrutar();
 })();

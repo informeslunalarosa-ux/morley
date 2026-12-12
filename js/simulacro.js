@@ -213,6 +213,10 @@
       var usado = Math.min(e.ex.minutos * 60, Math.round((Date.now() - e.inicio) / 1000));
       var h = historial(); h.push({ fecha: new Date().toLocaleDateString("es-PE"), examen: e.ex.nombre, carrera: e.carrera, area: e.area, nota: nota });
       localStorage.setItem(CLAVE, JSON.stringify(h.slice(-20)));
+      // Alumno con sesión: el resultado se guarda en el sistema y suma a su racha de simulacros
+      var ses = sesion();
+      if (ses && ctx.api) ctx.api.llamar("guardarSimulacro", { codigo: ses.codigo, sesion: ses.sesion, examen: e.ex.nombre, nota: nota, correctas: correctas, total: e.preguntas.length })
+        .catch(function () { /* sin conexión: queda solo en este celular */ });
       var mensaje = nota >= 16 ? "¡Excelente! Vas por muy buen camino." : nota >= 11 ? "Buen nivel. Con práctica constante puedes asegurar tu vacante." : "Todavía hay mucho por reforzar. Con una buena preparación, se puede.";
       var texto = "Saqué " + nota + "/20 en el simulacro «" + e.ex.nombre + "» (" + e.carrera + ") de Luna La Rosa. ¿Te animas?";
       app.innerHTML = ctx.cabezaPagina("Tu resultado", esc(e.ex.nombre) + " · " + esc(e.carrera) + (porTiempo ? " · Se acabó el tiempo" : "")) +
