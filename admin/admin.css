@@ -1,4 +1,4 @@
-:root{--azul:#0E2A47;--naranja:#F5821F;--turquesa:#1BA39C;--fondo:#F4F5F2;--borde:#E1E4E0;--gris:#5B6670;--ok:#1f8a4c;--error:#c0392b}
+﻿:root{--azul:#0E2A47;--naranja:#F5821F;--turquesa:#1BA39C;--fondo:#F4F5F2;--borde:#E1E4E0;--gris:#5B6670;--ok:#1f8a4c;--error:#c0392b}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
@@ -77,7 +77,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--turquesa
 .compra small{display:block;color:var(--gris);font-size:.78rem;margin-top:2px}
 .compra .monto{font-weight:800;white-space:nowrap;text-align:right}
 .compra a{font-size:.78rem;color:var(--turquesa);font-weight:700}
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border-top:1px solid var(--borde);padding-bottom:env(safe-area-inset-bottom)}
-.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px 9px;font-size:.7rem;font-weight:700;color:var(--gris);text-decoration:none}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(6,1fr);background:#fff;border-top:1px solid var(--borde);padding-bottom:env(safe-area-inset-bottom)}
+.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 1px 9px;font-size:.62rem;letter-spacing:-.01em;font-weight:700;color:var(--gris);text-decoration:none}
 .tabs a span{font-size:1.25rem}
 .tabs a.activo{color:var(--naranja)}
+
+/* Materiales: filtro de 4 opciones y botón Borrar */
+#filtro-mat{grid-template-columns:repeat(4,1fr)}
+#filtro-mat button{font-size:.74rem;padding:9px 2px}
+.borrar-mat{align-self:center;border:0;border-radius:999px;padding:9px 14px;font:inherit;font-weight:700;font-size:.8rem;cursor:pointer;flex:none}
+.acceso-ok{display:block;margin-top:8px;font-size:.85rem}

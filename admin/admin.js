@@ -34,7 +34,7 @@
   function db() { return JSON.parse(localStorage.getItem("morley_demo") || '{"alumnos":[],"asistencia":[],"notas":[]}'); }
   function guardar(x) { localStorage.setItem("morley_demo", JSON.stringify(x)); }
   // Demostración: mensualidades y cálculo del vencimiento (igual que en Codigo.gs)
-  var PRECIOS = {}; PRECIOS[C.CICLO] = 220; PRECIOS["Ciclo Regular"] = 250; PRECIOS["Ciclo Escolar"] = 210;
+  var PRECIOS = {}; PRECIOS[C.CICLO] = 220; PRECIOS["Ciclo Regular"] = 250; PRECIOS["Ciclo Escolar"] = 210; PRECIOS["Ciclo Universitario"] = 200;
   function sumarMes(s) { var p = s.split("-"), f = new Date(+p[0], +p[1], 1), d = Math.min(+p[2], new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate()); f.setDate(d); return f.getFullYear() + "-" + ("0" + (f.getMonth() + 1)).slice(-2) + "-" + ("0" + f.getDate()).slice(-2); }
   function nuevoVencimiento(actual) { var v = sumarMes(actual || C.INICIO_CICLO || hoy()); while (v <= hoy()) v = sumarMes(v); return v; }
   function bonita(s) { return s ? s.split("-").reverse().join("/") : ""; }
@@ -65,7 +65,7 @@
             o.pago = { metodo: f.metodoPago || "", monto: f.monto || "", operacion: f.operacion || "", comprobante: f.comprobante || "" };
             o.mensualidad = PRECIOS[f.ciclo || C.CICLO] || "";
           }
-          else if (d.hoja === "universitarios") o.detalle = [f.universidad, f.carrera, f.semestre, (f.cursos || []).join(", "), f.modalidad, f.horario].join(" · ");
+          else if (d.hoja === "universitarios") { o.detalle = [f.universidad, f.carrera, f.semestre, (f.cursos || []).join(", "), f.modalidad, f.horario].join(" · "); o.acceso = f.acceso || ""; }
           else o.detalle = [f.grado, (f.cursos || []).join(", "), f.duracion, f.horario, f.modalidad, "Apoderado: " + (f.apoderado || "—")].join(" · ");
           return o;
         }).reverse() };
@@ -105,6 +105,32 @@
       case "compras":
         var cs = (x.compras || []).slice(-40).reverse();
         return { ok: true, lista: cs, totalMes: (x.compras || []).filter(function (z) { return z.fecha.slice(0, 7) === mes; }).reduce(function (t, z) { return t + Number(z.monto); }, 0) };
+      case "accesoUniv":
+        var u = (x.universitarios || [])[d.fila];
+        if (!u) return { ok: false, error: "Esa inscripción no existe." };
+        x.alumnos = x.alumnos || [];
+        var ex = x.alumnos.filter(function (z) { return z.dni === u.dni && z.ciclo === "Ciclo Universitario"; })[0];
+        if (!ex) {
+          var base = parseInt(String(u.dni).slice(-4), 10) || 0, cod;
+          for (var k = 0; k < 10000; k++) { cod = (C.PREFIJO_CODIGO || "202701") + ("000" + ((base + k) % 10000)).slice(-4); if (!x.alumnos.some(function (z) { return z.codigo === cod; })) break; }
+          ex = { codigo: cod, fecha: new Date().toISOString(), nombres: u.nombres, apellidos: u.apellidos, dni: u.dni, celular: u.celular, correo: u.correo,
+            grado: u.semestre, universidad: u.universidad, carrera: u.carrera, estado: "Activo", ciclo: "Ciclo Universitario", token: "" };
+          x.alumnos.push(ex);
+        }
+        u.acceso = ex.codigo; u.estado = "Pagó"; guardar(x);
+        return { ok: true, codigo: ex.codigo, mensaje: "Acceso creado: código " + ex.codigo + ", contraseña = su DNI. (En demostración no se envía el correo.)" };
+      case "material":
+        if (!d.titulo) return { ok: false, error: "Escribe el título." };
+        if (!/^https?:\/\/\S+$/i.test(d.enlace || "")) return { ok: false, error: "El enlace debe empezar con https://" };
+        x.materiales = x.materiales || [];
+        x.materiales.push({ fecha: hoy(), para: d.para, curso: d.curso || "General", titulo: d.titulo, enlace: d.enlace, tipo: d.tipo, quien: d.quien });
+        guardar(x); return { ok: true, mensaje: "Material publicado para " + d.para + "." };
+      case "materiales":
+        return { ok: true, lista: (x.materiales || []).map(function (m, i) { return Object.assign({ fila: i }, m); }).reverse() };
+      case "borrarMaterial":
+        var mt = (x.materiales || [])[d.fila];
+        if (!mt || mt.enlace !== d.enlace) return { ok: false, error: "Ese material ya no existe." };
+        x.materiales.splice(d.fila, 1); guardar(x); return { ok: true, mensaje: "Material borrado." };
     }
     return { ok: false, error: "Operación no válida." };
   }
@@ -213,6 +239,9 @@
               (p.pago && p.pago.comprobante ? (p.pago.comprobante.indexOf("data:") === 0 ? '<img class="mini-foto" src="' + esc(p.pago.comprobante) + '" alt="Captura del pago">' : '<a href="' + esc(p.pago.comprobante) + '" target="_blank" rel="noopener">🧾 Captura del pago</a>') : "") +
               '</div><button class="btn-pago ' + (pend ? "confirmar" : "") + '" type="button" data-cod="' + esc(p.codigo) + '" data-monto="' + esc(pend ? p.pago.monto : p.mensualidad) + '" data-metodo="' + esc(pend ? p.pago.metodo : "Efectivo") + '" data-op="' + esc(pend ? p.pago.operacion : "") + '">' +
               (pend ? "✔ Confirmar pago y enviar carnet" : "💵 Registrar pago del mes") + "</button>" : "") +
+            // Ciclo Universitario: cuando paga, se le da código y contraseña para el Área de alumnos (sin carnet)
+            (listaActual === "universitarios" ? (p.acceso ? '<small class="txt-ok acceso-ok">🔑 Tiene acceso al Área de alumnos · código <b>' + esc(p.acceso) + "</b></small>"
+              : '<button class="btn-pago confirmar btn-acceso" type="button" data-fila="' + p.fila + '">🔑 Pagó: dar acceso al Área de alumnos</button>') : "") +
             '<div class="acciones"><select data-fila="' + p.fila + '">' + r.estados.map(function (e) { return "<option" + (e === p.estado ? " selected" : "") + ">" + esc(e) + "</option>"; }).join("") + "</select>" +
             (p.celular ? '<a class="wa" href="https://wa.me/51' + esc(String(p.celular).replace(/\D/g, "")) + '" target="_blank" rel="noopener">WhatsApp</a>' : "") +
             (p.codigo ? '<button class="reset" type="button" data-cod="' + esc(p.codigo) + '">Contraseña = DNI</button>' : "") + "</div></div>";
@@ -226,8 +255,17 @@
             });
           });
         });
+        Array.prototype.forEach.call(app.querySelectorAll(".btn-acceso"), function (b) {
+          b.addEventListener("click", function () {
+            if (!confirm("¿Confirmas que pagó? Se le creará su código del Área de alumnos (contraseña = su DNI) y se le enviará por correo.")) return;
+            b.disabled = true; b.textContent = "Creando acceso…";
+            api("accesoUniv", { fila: b.getAttribute("data-fila") }).then(function (x) {
+              alert(x.ok ? x.mensaje : x.error); vistas.inscritos();
+            }).catch(function (e) { alert(e.message || "Sin conexión."); b.disabled = false; });
+          });
+        });
         // Pago: formulario corto dentro de la tarjeta (método, monto y n.° de operación)
-        Array.prototype.forEach.call(app.querySelectorAll(".btn-pago"), function (b) {
+        Array.prototype.forEach.call(app.querySelectorAll(".btn-pago:not(.btn-acceso)"), function (b) {
           b.addEventListener("click", function () {
             var caja = b.nextElementSibling;
             if (caja && caja.classList.contains("form-pago")) { caja.remove(); return; }
@@ -328,6 +366,65 @@
         }).join("") : '<p class="vacio">Todavía no hay compras registradas.</p>');
     }).catch(function (e) { $("#compras").innerHTML = msg("error", e.message || "Sin conexión."); });
   };
+  // ---------- Materiales (links que ven los alumnos en su Área, según su ciclo) ----------
+  var PARA = [["Ciclo Universitario", "Ciclo Universitario"], ["Ciclo Escolar", "Ciclo Escolar"], ["Preuniversitario", "Preuniversitario (Verano y Regular)"], ["Todos", "Todos los alumnos"]];
+  var TIPOS = ["Libro", "PDF", "Video", "Práctica", "Otro"];
+  var ICONOS = { Libro: "📘", PDF: "📄", Video: "🎬", "Práctica": "✏️", Otro: "🔗" };
+  vistas.materiales = function () {
+    var para0 = localStorage.getItem("llr_admin_para") || "Ciclo Universitario";
+    app.innerHTML = '<h2>Subir un material</h2><form id="f-mat" class="tarjeta">' +
+      '<label for="m-para">¿Para quiénes?</label><select id="m-para">' + PARA.map(function (p) { return '<option value="' + p[0] + '"' + (p[0] === para0 ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>" +
+      '<div class="fila2"><div><label for="m-curso">Curso</label><input id="m-curso" maxlength="60" placeholder="Ej.: Cálculo I" value="' + esc(localStorage.getItem("llr_admin_curso") || "") + '"></div>' +
+      '<div><label for="m-tipo">Tipo</label><select id="m-tipo">' + TIPOS.map(function (t) { return "<option>" + t + "</option>"; }).join("") + "</select></div></div>" +
+      '<label for="m-titulo">Título</label><input id="m-titulo" maxlength="150" placeholder="Ej.: Cálculo de una variable – Stewart">' +
+      '<label for="m-enlace">Enlace (link)</label><input id="m-enlace" type="url" inputmode="url" placeholder="https://drive.google.com/…">' +
+      '<p style="color:var(--gris);font-size:.82rem;margin:.3em 0 0">Si es de Google Drive, compártelo como «Cualquier persona con el enlace puede ver».</p>' +
+      '<div id="m-msg"></div><button class="btn btn-naranja mt" type="submit" id="b-mat">Publicar material</button></form>' +
+      '<h3>Materiales publicados</h3><div class="segmento" id="filtro-mat">' + [["", "Todos"]].concat(PARA.slice(0, 3).map(function (p) { return [p[0], p[0].replace("Ciclo ", "")]; })).map(function (p, i) {
+        return '<button type="button" data-p="' + p[0] + '"' + (i === 0 ? ' class="activo"' : "") + ">" + p[1] + "</button>"; }).join("") + '</div><div id="mats" class="mt"><p class="vacio">Cargando…</p></div>';
+    $("#f-mat").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var d = { para: $("#m-para").value, curso: $("#m-curso").value.trim(), tipo: $("#m-tipo").value, titulo: $("#m-titulo").value.trim(), enlace: $("#m-enlace").value.trim(), quien: localStorage.getItem("llr_admin_quien") || "" }, m = $("#m-msg");
+      if (!d.titulo) return (m.innerHTML = msg("error", "Escribe el título."));
+      if (!/^https?:\/\/\S+$/i.test(d.enlace)) return (m.innerHTML = msg("error", "Pega el enlace completo (empieza con https://)."));
+      localStorage.setItem("llr_admin_para", d.para); localStorage.setItem("llr_admin_curso", d.curso);
+      var b = $("#b-mat"); b.disabled = true; m.innerHTML = msg("ok", "Publicando…");
+      api("material", d).then(function (r) {
+        b.disabled = false;
+        if (!r.ok) return (m.innerHTML = msg("error", r.error));
+        vistas.materiales(); $("#m-msg").innerHTML = msg("ok", r.mensaje + " ✔ Ya lo ven los alumnos.");
+      }).catch(function (x) { b.disabled = false; m.innerHTML = msg("error", x.message || "Sin conexión."); });
+    });
+    api("materiales").then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      var filtro = "";
+      var pintar = function () {
+        var l = r.lista.filter(function (x) { return !filtro || x.para === filtro || x.para === "Todos"; });
+        $("#mats").innerHTML = l.length ? l.map(function (x) {
+          return '<div class="compra"><div><b>' + (ICONOS[x.tipo] || "🔗") + " " + esc(x.titulo) + "</b><small>" + esc(x.para) + " · " + esc(x.curso || "General") + " · " + esc(x.fecha || "") + "</small>" +
+            '<a href="' + esc(/^https?:/i.test(x.enlace) ? x.enlace : "#") + '" target="_blank" rel="noopener noreferrer">Abrir enlace</a></div>' +
+            '<button class="reset borrar-mat" type="button" data-fila="' + x.fila + '" data-enlace="' + esc(x.enlace) + '">Borrar</button></div>';
+        }).join("") : '<p class="vacio">Todavía no hay materiales' + (filtro ? " para este ciclo" : "") + ".</p>";
+        Array.prototype.forEach.call(app.querySelectorAll(".borrar-mat"), function (b) {
+          b.addEventListener("click", function () {
+            if (!confirm("¿Borrar este material? Los alumnos dejarán de verlo.")) return;
+            api("borrarMaterial", { fila: b.getAttribute("data-fila"), enlace: b.getAttribute("data-enlace") }).then(function (x) {
+              if (!x.ok) alert(x.error); vistas.materiales();
+            }).catch(function (e) { alert(e.message || "Sin conexión."); });
+          });
+        });
+      };
+      Array.prototype.forEach.call(app.querySelectorAll("#filtro-mat button"), function (b) {
+        b.addEventListener("click", function () {
+          filtro = b.getAttribute("data-p");
+          Array.prototype.forEach.call(app.querySelectorAll("#filtro-mat button"), function (o) { o.classList.toggle("activo", o === b); });
+          pintar();
+        });
+      });
+      pintar();
+    }).catch(function (e) { $("#mats").innerHTML = msg("error", e.message || "Sin conexión."); });
+  };
+
   // Reduce la foto (máx. 1280 px, JPEG) para que suba rápido con datos móviles
   function comprimir(archivo) {
     return new Promise(function (ok, mal) {
