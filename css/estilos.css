@@ -531,3 +531,22 @@ label.sim-opcion input:focus-visible + .sim-letra{outline:2px solid var(--turque
 .sim-una .tabla td:nth-child(n+2),.sim-una .tabla th:nth-child(n+2){text-align:right}
 .sim-una-nota{font-size:.82rem;color:var(--gris);margin:10px 0 0}
 @media (max-width:520px){.sim-una .tabla{font-size:.8rem}.sim-una .tabla th,.sim-una .tabla td{padding:6px 5px}}
+
+/* Matrícula: enlace para cambiar entre el formulario preuniversitario y el escolar */
+.cambiar-form { max-width: 860px; margin: 0 auto 14px; padding: 10px 14px; background: #fff4ea; border-left: 4px solid var(--naranja, #F5821F); border-radius: 8px; font-size: .95rem; }
+.cambiar-form a { font-weight: 700; }
+
+/* Área de alumnos: materiales del ciclo (links de libros, prácticas y videos) */
+.mat-titulo { margin-top: 28px; }
+.mat-vacio { color: var(--gris); background: #f6f8fa; border: 1px dashed #cfd8e3; border-radius: 10px; padding: 14px 16px; }
+.materiales { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.mat-curso { background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px 16px; }
+.mat-curso h4 { margin: 0 0 8px; color: var(--azul, #0E2A47); display: flex; justify-content: space-between; align-items: center; }
+.mat-curso h4 small { background: #e8f6f5; color: #1BA39C; border-radius: 99px; padding: 1px 9px; font-size: .78rem; }
+.mat-curso ul { list-style: none; margin: 0; padding: 0; }
+.mat-curso li + li { border-top: 1px solid #eef1f5; }
+.mat-curso a { display: flex; gap: 10px; align-items: center; padding: 9px 2px; text-decoration: none; color: inherit; }
+.mat-curso a:hover b { color: var(--naranja, #F5821F); }
+.mat-ic { font-size: 1.35rem; width: 32px; text-align: center; flex: none; }
+.mat-curso b { display: block; line-height: 1.25; }
+.mat-curso a small { color: var(--gris); font-size: .8rem; }
