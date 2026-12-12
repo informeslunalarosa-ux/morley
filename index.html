@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Centro Educativo Luna La Rosa | Preuniversitario</title>
+  <meta name="description" content="Centro Educativo Luna La Rosa: preparación preuniversitaria con material propio. Aquí también se ingresa. Inscripción online.">
+  <link rel="icon" href="assets/icono.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/estilos.css">
+  <!-- KaTeX: fórmulas matemáticas del simulacro ($ … $) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="contenedor topbar-in">
+      <span id="top-ciclo"></span>
+      <span class="topbar-links">
+        <a id="top-tel" href="#"></a>
+        <a id="top-fb" target="_blank" rel="noopener">Facebook</a>
+        <a id="top-tt" target="_blank" rel="noopener">TikTok</a>
+        <a id="top-ig" target="_blank" rel="noopener">Instagram</a>
+      </span>
+    </div>
+  </div>
+
+  <header class="cabecera">
+    <div class="contenedor cabecera-in">
+      <a href="#/" class="marca" aria-label="Centro Educativo Luna La Rosa, inicio">
+        <!-- Logo B «luna que abraza» -->
+        <svg class="marca-icono" viewBox="0 0 220 200" aria-hidden="true">
+          <defs><mask id="llr-hueco-cab" maskUnits="userSpaceOnUse" x="0" y="0" width="220" height="200"><rect width="220" height="200" fill="#fff"/><circle cx="136" cy="98" r="84" fill="#000"/></mask></defs>
+          <circle cx="104" cy="104" r="92" fill="#F5821F" mask="url(#llr-hueco-cab)"/>
+          <path d="M84 68 V146 H122" fill="none" stroke="currentColor" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="M144 146 V68 H162 Q184 68 184 91 Q184 114 162 114 H144 M162 114 L184 146" fill="none" stroke="currentColor" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <span class="marca-texto"><small>CENTRO EDUCATIVO</small><strong>LUNA LA ROSA</strong></span>
+      </a>
+      <button class="menu-btn" aria-label="Abrir menú" aria-expanded="false" id="menu-btn">☰</button>
+      <nav class="nav" id="nav">
+        <a href="#/" data-ruta="/">Inicio</a>
+        <a href="#/academia" data-ruta="/academia">Academia</a>
+        <a href="#/ciclos" data-ruta="/ciclos">Ciclos</a>
+        <a href="#/universidades" data-ruta="/universidades">Universidades</a>
+        <a href="#/ingresantes" data-ruta="/ingresantes">Ingresantes</a>
+        <a href="#/simulacro" data-ruta="/simulacro">Simulacro</a>
+        <a href="#/exclusivos" data-ruta="/exclusivos" class="nav-exclusivos" title="Simulacros exclusivos para alumnos"><span class="corto">★ Exclusivos</span><span class="largo">★ Simulacros exclusivos para alumnos</span></a>
+        <a href="#/alumnos" data-ruta="/alumnos">Alumnos</a>
+        <a href="#/matricula" data-ruta="/matricula" class="btn btn-naranja">Inscripción online</a>
+      </nav>
+    </div>
+  </header>
+
+  <div id="aviso-demo" class="aviso-demo" hidden>
+    Modo demostración: los datos se guardan solo en este navegador y no se envían correos.
+    Configura <code>API_URL</code> en <code>js/config.js</code> para usar el sistema real.
+  </div>
+
+  <main id="app" tabindex="-1"></main>
+
+  <footer class="pie">
+    <div class="contenedor pie-in">
+      <div>
+        <strong class="pie-marca">CENTRO EDUCATIVO LUNA LA ROSA</strong>
+        <p>Preparación preuniversitaria.<br>Aquí también se ingresa.</p>
+      </div>
+      <div>
+        <h4>Contacto</h4>
+        <p id="pie-dir"></p>
+        <p id="pie-tel"></p>
+        <p id="pie-correo"></p>
+      </div>
+      <div>
+        <h4>Enlaces</h4>
+        <p><a href="#/matricula">Inscripción online</a></p>
+        <p><a href="#/alumnos">Área de alumnos</a></p>
+        <p><a href="#/simulacro">Simulacro virtual</a></p>
+        <p><a href="#/escaner">Control de ingreso (personal)</a></p>
+      </div>
+    </div>
+    <div class="pie-legal">© <span id="anio"></span> Centro Educativo Luna La Rosa. Datos personales protegidos según la Ley N.º 29733.</div>
+  </footer>
+
+  <a id="wa-flotante" class="wa-flotante" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp">WhatsApp</a>
+
+  <script src="js/config.js"></script>
+  <script src="js/simulacro-preguntas.js"></script>
+  <!-- Exámenes generados con simulacros/generar.ps1 -->
+  <script src="js/examenes/biomedicas-02.js"></script>
+  <script src="js/examenes/ingenierias-01.js"></script>
+  <script src="js/examenes/sociales-01.js"></script>
+  <script src="js/examenes/sociales-02.js"></script>
+  <script src="js/examenes/unsa-biomedicas-01.js"></script>
+  <script src="js/simulacro.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

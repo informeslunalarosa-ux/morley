@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Luna La Rosa · Administración</title>
+<meta name="theme-color" content="#0E2A47">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../assets/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LLR Admin">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header class="barra">
+    <img src="../assets/icono.svg" alt="" width="34" height="34">
+    <div><small>LUNA LA ROSA</small><b>Administración</b></div>
+    <button id="salir" class="salir" type="button" hidden>Salir</button>
+  </header>
+  <div id="demo" class="demo" hidden>Modo demostración: los datos se guardan solo en este celular. PIN de prueba: <b>123456</b></div>
+  <main id="app"></main>
+  <nav id="tabs" class="tabs" hidden>
+    <a href="#inicio" data-t="inicio"><span>🏠</span>Inicio</a>
+    <a href="#escaner" data-t="escaner"><span>📷</span>Escáner</a>
+    <a href="#inscritos" data-t="inscritos"><span>👥</span>Inscritos</a>
+    <a href="#notas" data-t="notas"><span>📝</span>Notas</a>
+    <a href="#compras" data-t="compras"><span>🧾</span>Compras</a>
+  </nav>
+  <script src="../js/config.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
