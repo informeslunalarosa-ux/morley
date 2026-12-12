@@ -792,9 +792,14 @@
         '<section class="pagina"><div class="contenedor exito">' +
         "<h2>Gracias, " + esc(d.nombres) + ".</h2>" +
         "<p>Recibimos tu inscripción para: <b>" + esc(d.cursos.join(", ")) + "</b> · " + esc(d.modalidad) + " · " + esc(d.horario) + ".</p>" +
-        "<p>Te escribiremos por WhatsApp al <b>" + esc(d.celular) + "</b> para coordinar tu horario y el pago (" + UNIV.precio + " " + UNIV.periodo + ").</p>" +
+        // Ciclo Universitario («solo acceso»): al confirmar el pago, secretaría le da su código del Área de alumnos
+        '<div class="pasos-matricula"><div class="paso hecho"><b>1</b>Inscripción enviada</div>' +
+        "<div class=\"paso\"><b>2</b>Coordinamos tu horario por WhatsApp y pagas " + UNIV.precio + " " + UNIV.periodo + "</div>" +
+        "<div class=\"paso\"><b>3</b><span>Te enviamos a <strong>" + esc(d.correo) + "</strong> tu código para el Área de alumnos</span></div></div>" +
+        "<p>Te escribiremos por WhatsApp al <b>" + esc(d.celular) + "</b>. Cuando confirmemos tu pago, entra al <b>Área de alumnos</b> con tu código y tu <b>DNI</b> como primera contraseña: ahí encontrarás los <b>libros, prácticas y videos</b> de tus cursos.</p>" +
         (MODO_DEMO ? '<div class="mensaje ok">Modo demostración: la inscripción se guardó solo en este navegador.</div>' : "") +
-        '<p><a class="btn btn-naranja" href="' + waLink(texto) + '" target="_blank" rel="noopener">Escribirnos ahora por WhatsApp</a></p></div></section>';
+        '<p><a class="btn btn-naranja" href="' + waLink(texto) + '" target="_blank" rel="noopener">Escribirnos ahora por WhatsApp</a> ' +
+        '<a class="btn btn-borde-azul" href="#/alumnos">Ir al Área de alumnos</a></p></div></section>';
       window.scrollTo(0, 0);
     }).catch(function (e) {
       msg.innerHTML = '<div class="mensaje error">' + esc(e.message || "Error de conexión.") + "</div>";
