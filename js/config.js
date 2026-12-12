@@ -21,5 +21,12 @@ window.MORLEY_CONFIG = {
   // 3) Ciclo actual
   CICLO: "Ciclo Verano Intensivo 2027",
   INICIO_CLASES: "4 de enero de 2027",
-  PREFIJO_CODIGO: "202701"
+  INICIO_CICLO: "2027-01-04",       // el carnet del 1.er mes vence el mismo día del mes siguiente (4 de febrero)
+  PREFIJO_CODIGO: "202701",
+
+  // 4) Pago de la matrícula (igual que en apps-script/Codigo.gs)
+  MATRICULA: 30,
+  MATRICULA_GRATIS: true,           // true mientras haya promoción: solo se paga el primer mes
+  YAPE_NUMERO: "",                  // número de Yape/Plin para pagar; vacío = se pide por WhatsApp
+  YAPE_TITULAR: ""                  // nombre que aparece en Yape/Plin
 };

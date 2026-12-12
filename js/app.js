@@ -70,17 +70,19 @@
       if (previo) return Promise.resolve({ ok: false, error: "Este DNI ya está matriculado con el código " + previo.codigo + "." });
       var ocupados = {}; db.alumnos.forEach(function (a) { ocupados[a.codigo] = true; });
       var codigo = generarCodigo(d.dni, ocupados);
-      var token = tokenAleatorio();
-      db.alumnos.push(Object.assign({}, d, { codigo: codigo, token: token, fecha: new Date().toISOString() }));
-      this._guardar(db);
-      return Promise.resolve({ ok: true, codigo: codigo, nombre: d.nombres + " " + d.apellidos, qrTexto: "LLR|" + codigo + "|" + token, correo: d.correo });
+      var token = tokenAleatorio(), monto = montoMatricula(d.ciclo);
+      // En demostración no se guarda el PDF del DNI (ocupa mucho); la foto y la captura sí, para probar la app de administrativos
+      var reg = Object.assign({}, d, { codigo: codigo, token: token, fecha: new Date().toISOString(), estado: "Pendiente de pago", monto: monto.toFixed(2), dniPdf: d.dniPdf ? "(PDF recibido)" : "" });
+      db.alumnos.push(reg);
+      try { this._guardar(db); } catch (e) { reg.comprobante = ""; this._guardar(db); }
+      return Promise.resolve({ ok: true, pendiente: true, codigo: codigo, nombre: d.nombres + " " + d.apellidos, correo: d.correo, monto: monto, metodoPago: d.metodoPago });
     },
     // Área de alumnos (demostración: la contraseña se guarda sin cifrar en este navegador; el servidor real la cifra)
     _datos: function (db, a) {
       var dias = {}; db.asistencia.forEach(function (r) { dias[r.fecha] = true; });
       return {
         ok: true, debeCambiar: !a.clave,
-        alumno: { codigo: a.codigo, nombres: a.nombres, apellidos: a.apellidos, area: a.area, ciclo: C.CICLO },
+        alumno: { codigo: a.codigo, nombres: a.nombres, apellidos: a.apellidos, area: a.area, ciclo: a.ciclo || C.CICLO, vence: a.vence || "" }, inicioCiclo: C.INICIO_CICLO,
         asistencias: db.asistencia.filter(function (r) { return r.codigo === a.codigo; }),
         diasClase: Object.keys(dias).length,
         notas: db.notas.filter(function (r) { return r.codigo === a.codigo; })
@@ -95,6 +97,7 @@
       var db = this._leer();
       var a = db.alumnos.filter(function (x) { return x.codigo === d.codigo; })[0];
       if (!a || d.clave !== (a.clave || a.dni)) return Promise.resolve({ ok: false, error: "Código o contraseña incorrectos." });
+      if (a.estado === "Pendiente de pago") return Promise.resolve({ ok: false, error: "Tu pago todavía está en verificación. Cuando secretaría lo confirme te enviaremos tu carnet y podrás ingresar." });
       var sesion = tokenAleatorio() + tokenAleatorio();
       db.sesiones = db.sesiones || {}; db.sesiones[sesion] = a.codigo; this._guardar(db);
       return Promise.resolve(Object.assign({ sesion: sesion }, this._datos(db, a)));
@@ -142,6 +145,8 @@
       var cod = d.codigo, tok = d.token;
       var a = db.alumnos.filter(function (x) { return x.codigo === cod; })[0];
       if (a && !d.manual && a.token !== tok) return Promise.resolve({ ok: false, error: "El QR no coincide con el carnet registrado." });
+      if (a && (a.estado || "Activo") !== "Activo") return Promise.resolve({ ok: false, error: "Alumno en estado: " + a.estado + ". Derivar a secretaría." });
+      if (a && a.vence && fechaLocal() > a.vence) return Promise.resolve({ ok: false, error: "Carnet vencido el " + a.vence.split("-").reverse().join("/") + ": debe renovar su pago en secretaría." });
       // Sin sistema de Google: un carnet que no está en este equipo se acepta igual, marcado "sin verificar".
       var hoy = fechaLocal();
       var ya = db.asistencia.some(function (r) { return r.codigo === cod && r.fecha === hoy; });
@@ -368,11 +373,15 @@
       '<a class="btn btn-naranja" href="#/matricula">Separa tu vacante</a></div></div></section>';
   }
 
+  // Mensualidad de cada ciclo: la usan las tarjetas de Ciclos y el pago de la matrícula (igual que CONFIG.PRECIOS en Codigo.gs)
+  var PRECIO_CICLO = {}; PRECIO_CICLO[C.CICLO] = 220; PRECIO_CICLO["Ciclo Regular"] = 250; PRECIO_CICLO["Ciclo Escolar"] = 210;
+  function montoMatricula(ciclo) { return PRECIO_CICLO[ciclo] + (C.MATRICULA_GRATIS ? 0 : (C.MATRICULA || 0)); }
+
   function seccionCiclos() {
     var ciclos = [
-      { n: C.CICLO, d: "Del " + C.INICIO_CLASES + " hasta el examen general de la UNA Puno (marzo). Unas 10 semanas.", p: "S/ 220", antes: "S/ 250", s: "/ mes", l: ["Para egresados y 5.° de secundaria", "Lunes a viernes + simulacro los sábados", "Enfoque por área: Ingenierías, Sociales y Biomédicas"], dest: true },
-      { n: "Ciclo Regular", d: "Abril a julio. Preparación completa.", p: "S/ 250", s: "/ mes", l: ["Todo el temario de las universidades", "Simulacros semanales con ranking", "Reporte semanal del avance"] },
-      { n: "Ciclo Escolar", d: "Para toda la secundaria, de 1.° a 5.° grado.", p: "S/ 210", antes: "S/ 240", s: "/ mes", l: ["Horario mañana", "Refuerzo a nivel preuniversitario", "Taller de deportes", "Uso de herramientas de inteligencia artificial"] }
+      { n: C.CICLO, d: "Del " + C.INICIO_CLASES + " hasta el examen general de la UNA Puno (marzo). Unas 10 semanas.", p: "S/ " + PRECIO_CICLO[C.CICLO], antes: "S/ 250", s: "/ mes", l: ["Para egresados y 5.° de secundaria", "Lunes a viernes + simulacro los sábados", "Enfoque por área: Ingenierías, Sociales y Biomédicas"], dest: true },
+      { n: "Ciclo Regular", d: "Abril a julio. Preparación completa.", p: "S/ " + PRECIO_CICLO["Ciclo Regular"], s: "/ mes", l: ["Todo el temario de las universidades", "Simulacros semanales con ranking", "Reporte semanal del avance"] },
+      { n: "Ciclo Escolar", d: "Para toda la secundaria, de 1.° a 5.° grado.", p: "S/ " + PRECIO_CICLO["Ciclo Escolar"], antes: "S/ 240", s: "/ mes", l: ["Horario mañana", "Refuerzo a nivel preuniversitario", "Taller de deportes", "Uso de herramientas de inteligencia artificial"] }
     ];
     return '<section class="seccion seccion-gris"><div class="contenedor">' +
       '<div class="titulo-centro"><span class="etiqueta">Preuniversitario</span><h2>Elige tu ciclo</h2><p>Matrícula: S/ 30.</p></div>' + bloqueCicloCero() +
@@ -540,8 +549,46 @@
   function input(id, tipo, attrs) { return '<input id="' + id + '" name="' + id + '" type="' + tipo + '" ' + (attrs || "") + ">"; }
   function select(id, lista) { return '<select id="' + id + '" name="' + id + '">' + opciones(lista) + "</select>"; }
 
+  // Archivos de la matrícula (se guardan aquí hasta enviar el formulario)
+  var archivosMatricula = { foto: "", dniPdf: "", comprobante: "" };
+  function leerDataUrl(archivo) {
+    return new Promise(function (ok, mal) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = mal; r.readAsDataURL(archivo); });
+  }
+  function cargarImagen(url) { return new Promise(function (ok, mal) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = mal; i.src = url; }); }
+  // Foto tamaño carnet: recorta al centro en proporción 3:4 y la deja en 300 × 400 px
+  function fotoCarnet(archivo) {
+    return leerDataUrl(archivo).then(cargarImagen).then(function (img) {
+      var k = 3 / 4, w = img.width, h = img.height, sw = w, sh = h, sx = 0, sy = 0;
+      if (w / h > k) { sw = h * k; sx = (w - sw) / 2; } else { sh = w / k; sy = (h - sh) / 4; }
+      var c = document.createElement("canvas"); c.width = 300; c.height = 400;
+      c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, 300, 400);
+      return c.toDataURL("image/jpeg", 0.85);
+    });
+  }
+  // Captura del pago: máximo 1280 px, JPEG
+  function achicarImagen(archivo) {
+    return leerDataUrl(archivo).then(cargarImagen).then(function (img) {
+      var k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      var c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", 0.75);
+    });
+  }
+  function soles(n) { return "S/ " + Number(n).toFixed(2); }
+  function textoPago(ciclo, metodo) {
+    var monto = montoMatricula(ciclo);
+    var detalle = C.MATRICULA_GRATIS ? "¡Matrícula gratis por promoción! Solo pagas el primer mes (" + soles(PRECIO_CICLO[ciclo]) + ")."
+      : "Matrícula " + soles(C.MATRICULA) + " + primer mes " + soles(PRECIO_CICLO[ciclo]) + ".";
+    var como = metodo === "Efectivo" ? "Paga en efectivo en secretaría. Tu matrícula se activará cuando registremos tu pago."
+      : (C.YAPE_NUMERO ? "Paga con " + metodo + " al número <b>" + esc(C.YAPE_NUMERO) + "</b>" + (C.YAPE_TITULAR ? " (" + esc(C.YAPE_TITULAR) + ")" : "") + " y sube la captura del pago."
+        : 'Escríbenos por <a href="' + waLink("Hola, quiero pagar mi matrícula con " + metodo + ". ¿A qué número pago?") + '" target="_blank" rel="noopener">WhatsApp</a> para darte el número de ' + metodo + ', paga y sube aquí la captura.');
+    return '<div class="total-pago"><span>Total a pagar hoy</span><b>' + soles(monto) + "</b></div><p class=\"pago-detalle\">" + detalle + "</p><p class=\"pago-detalle\">" + como + "</p>";
+  }
+
   vistas["/matricula"] = function () {
-    app.innerHTML = cabezaPagina("Inscripción online", esc(C.CICLO) + " · Al terminar recibirás tu código de alumno y tu carnet virtual por correo.") +
+    archivosMatricula = { foto: "", dniPdf: "", comprobante: "" };
+    var ciclos = Object.keys(PRECIO_CICLO);
+    app.innerHTML = cabezaPagina("Inscripción online", "Completa tus datos, sube tu foto y tu DNI, y registra tu pago. Cuando confirmemos el pago te enviaremos tu carnet con foto y QR.") +
       '<section class="pagina"><div class="contenedor"><form class="formulario" id="form-matricula" novalidate>' +
       "<fieldset><legend>Datos del estudiante</legend><div class=\"campos\">" +
       campo("nombres", "Nombres", input("nombres", "text", 'autocomplete="given-name"')) +
@@ -565,11 +612,47 @@
       campo("celApoderado", "Celular", input("celApoderado", "tel", 'inputmode="numeric" maxlength="9"'), { error: "Ingresa un celular de 9 dígitos que empiece en 9." }) +
       campo("comoSeEntero", "¿Cómo te enteraste de Luna La Rosa?", select("comoSeEntero", ["Facebook", "TikTok", "Instagram", "Radio", "Simulacro gratuito", "Un amigo o familiar", "En mi colegio", "Afiche o volante", "Otro"]), { ancho: true }) +
       "</div></fieldset>" +
+      "<fieldset><legend>Foto y DNI</legend><div class=\"campos\">" +
+      '<div class="campo" id="c-foto"><label for="foto">Foto tamaño carnet</label><label class="subir"><input id="foto" type="file" accept="image/*">📷 Elegir foto</label>' +
+      '<span class="ayuda">De frente, fondo claro, sin lentes oscuros. Saldrá en tu carnet.</span><img id="prev-foto" class="prev-foto" hidden alt="Tu foto"><span class="error">Sube tu foto tamaño carnet.</span></div>' +
+      '<div class="campo" id="c-dniPdf"><label for="dniPdf">DNI en PDF (ambas caras)</label><label class="subir"><input id="dniPdf" type="file" accept="application/pdf">📄 Elegir PDF</label>' +
+      '<span class="ayuda" id="nombre-dni">Máximo 4 MB.</span><span class="error">Sube el PDF de tu DNI (máximo 4 MB).</span></div>' +
+      "</div></fieldset>" +
+      "<fieldset><legend>Ciclo y pago</legend><div class=\"campos\">" +
+      campo("ciclo", "Ciclo", '<select id="ciclo" name="ciclo">' + ciclos.map(function (c) { return "<option value=\"" + esc(c) + "\">" + esc(c) + " — " + soles(PRECIO_CICLO[c]) + " al mes</option>"; }).join("") + "</select>") +
+      campo("metodoPago", "¿Cómo pagarás?", '<select id="metodoPago" name="metodoPago"><option>Yape</option><option>Plin</option><option>Transferencia</option><option>Efectivo</option></select>') +
+      '<div class="campo ancho" id="info-pago"></div>' +
+      '<div class="campo" id="c-comprobante"><label for="comprobante">Captura del pago (Yape, Plin o transferencia)</label><label class="subir"><input id="comprobante" type="file" accept="image/*">🧾 Elegir captura</label>' +
+      '<img id="prev-comprobante" class="prev-comprobante" hidden alt="Captura del pago"><span class="error">Sube la captura de tu pago.</span></div>' +
+      campo("operacion", "N.° de operación (opcional)", input("operacion", "text", 'maxlength="30" inputmode="numeric"'), { ayuda: "Aparece en la constancia de Yape o Plin." }) +
+      "</div></fieldset>" +
       '<label class="check"><input type="checkbox" id="consentimiento"> <span>Autorizo al Centro Educativo Luna La Rosa a usar estos datos solo para la matrícula, el control de asistencia y el envío de reportes académicos, según la Ley N.º 29733 de Protección de Datos Personales.</span></label>' +
       '<label class="check" id="fila-autorizacion"><input type="checkbox" id="autorizacion"> <span>Si el estudiante es menor de edad: declaro ser su padre, madre o apoderado y autorizo su matrícula.</span></label>' +
       '<div id="msg-form"></div>' +
-      '<button class="btn btn-naranja" type="submit" id="btn-enviar" style="width:100%;margin-top:12px">Completar inscripción</button>' +
+      '<button class="btn btn-naranja" type="submit" id="btn-enviar" style="width:100%;margin-top:12px">Enviar matrícula</button>' +
       "</form></div></section>";
+    var pintarPago = function () {
+      var m = $("#metodoPago").value;
+      $("#info-pago").innerHTML = textoPago($("#ciclo").value, m);
+      $("#c-comprobante").style.display = m === "Efectivo" ? "none" : "";
+      $("#c-operacion").style.display = m === "Efectivo" ? "none" : "";
+    };
+    $("#ciclo").addEventListener("change", pintarPago); $("#metodoPago").addEventListener("change", pintarPago); pintarPago();
+    $("#foto").addEventListener("change", function () {
+      var f = this.files[0]; if (!f) return;
+      fotoCarnet(f).then(function (url) { archivosMatricula.foto = url; var p = $("#prev-foto"); p.src = url; p.hidden = false; $("#c-foto").classList.remove("invalido"); })
+        .catch(function () { alert("No se pudo leer la foto. Prueba con otra imagen."); });
+    });
+    $("#dniPdf").addEventListener("change", function () {
+      var f = this.files[0]; if (!f) return;
+      if (f.type !== "application/pdf" || f.size > 4 * 1024 * 1024) { archivosMatricula.dniPdf = ""; $("#c-dniPdf").classList.add("invalido"); return; }
+      leerDataUrl(f).then(function (url) { archivosMatricula.dniPdf = url; $("#nombre-dni").textContent = "✔ " + f.name; $("#c-dniPdf").classList.remove("invalido"); });
+    });
+    $("#comprobante").addEventListener("change", function () {
+      var f = this.files[0]; if (!f) return;
+      achicarImagen(f).then(function (url) { archivosMatricula.comprobante = url; var p = $("#prev-comprobante"); p.src = url; p.hidden = false; $("#c-comprobante").classList.remove("invalido"); })
+        .catch(function () { alert("No se pudo leer la captura. Prueba con otra imagen."); });
+    });
     $("#form-matricula").addEventListener("submit", enviarMatricula);
   };
 
@@ -667,6 +750,9 @@
     var menor = d.fechaNacimiento && edad(d.fechaNacimiento) < 18;
     if (menor && !d.apoderado) errores.apoderado = true;
     if ((menor || d.celApoderado) && !/^9\d{8}$/.test(d.celApoderado)) errores.celApoderado = true;
+    if (!archivosMatricula.foto) errores.foto = true;
+    if (!archivosMatricula.dniPdf) errores.dniPdf = true;
+    if (d.metodoPago !== "Efectivo" && !archivosMatricula.comprobante) errores.comprobante = true;
     return { errores: errores, menor: menor };
   }
 
@@ -689,29 +775,34 @@
       return;
     }
     delete d.correo2;
-    var btn = $("#btn-enviar"); btn.disabled = true; btn.textContent = "Registrando…";
+    if (d.metodoPago === "Efectivo") d.operacion = "";
+    d.foto = archivosMatricula.foto; d.dniPdf = archivosMatricula.dniPdf; d.comprobante = d.metodoPago === "Efectivo" ? "" : archivosMatricula.comprobante;
+    var btn = $("#btn-enviar"); btn.disabled = true; btn.textContent = "Enviando… (puede tardar unos segundos)";
     msg.innerHTML = "";
     api.llamar("registrar", d).then(function (r) {
       if (!r.ok) throw new Error(r.error || "No se pudo completar la inscripción.");
       mostrarExito(r);
     }).catch(function (e) {
       msg.innerHTML = '<div class="mensaje error">' + esc(e.message || "Error de conexión. Intenta otra vez.") + "</div>";
-      btn.disabled = false; btn.textContent = "Completar inscripción";
+      btn.disabled = false; btn.textContent = "Enviar matrícula";
     });
   }
 
+  // Matrícula recibida: queda pendiente hasta que secretaría confirme el pago
   function mostrarExito(r) {
-    var qr = r.qrImagen || qrUrl(r.qrTexto);
-    app.innerHTML = cabezaPagina("¡Inscripción completa!", "Bienvenido a la Generación Luna La Rosa.") +
+    var efectivo = r.metodoPago === "Efectivo";
+    var texto = "Hola, me matriculé en Luna La Rosa. Mi código es " + r.codigo + " (" + r.nombre + "). " +
+      (efectivo ? "Voy a pagar " + soles(r.monto) + " en efectivo." : "Ya pagué " + soles(r.monto) + " con " + r.metodoPago + " y subí la captura.");
+    app.innerHTML = cabezaPagina("¡Matrícula recibida!", "Ya casi eres parte de la Generación Luna La Rosa.") +
       '<section class="pagina"><div class="contenedor exito">' +
       "<p>Tu código de alumno es:</p><div class=\"codigo-grande\">" + esc(r.codigo) + "</div>" +
-      '<div class="carnet-mini"><img src="' + esc(qr) + '" alt="Código QR del carnet"><div><small>CENTRO EDUCATIVO LUNA LA ROSA</small><strong>' + esc(r.nombre) +
-      "</strong><small>Código " + esc(r.codigo) + "</small><small>" + esc(C.CICLO) + "</small></div></div>" +
-      (MODO_DEMO ? '<div class="mensaje ok">Modo demostración: en el sistema real, el carnet en PDF llega al correo ' + esc(r.correo) + ".</div>"
-        : r.aviso ? '<div class="mensaje error">' + esc(r.aviso) + "</div>"
-        : '<div class="mensaje ok">Enviamos tu carnet virtual en PDF a <strong>' + esc(r.correo) + "</strong>. Revisa también la carpeta de spam.</div>") +
-      "<p>Guarda tu código: con él entras al <b>Área de alumnos</b>, donde verás tus notas, tu asistencia y los simulacros exclusivos. La primera vez, tu contraseña es tu <b>DNI</b>.</p>" +
-      '<p><a class="btn btn-azul" href="#/alumnos">Ir al Área de alumnos</a></p></div></section>';
+      '<div class="pasos-matricula"><div class="paso hecho"><b>1</b>Datos, foto y DNI enviados</div>' +
+      '<div class="paso ' + (efectivo ? "" : "hecho") + '"><b>2</b>' + (efectivo ? "Paga " + soles(r.monto) + " en secretaría" : "Pago de " + soles(r.monto) + " enviado") + "</div>" +
+      '<div class="paso"><b>3</b>Confirmamos tu pago y te enviamos tu carnet con foto y QR</div></div>' +
+      (MODO_DEMO ? '<div class="mensaje ok">Modo demostración: en el sistema real te llegará un correo a ' + esc(r.correo) + ". El pago se confirma desde la app de administrativos.</div>"
+        : '<div class="mensaje ok">Te enviamos un correo a <strong>' + esc(r.correo) + "</strong> con tu código. Cuando confirmemos el pago te llegará tu carnet.</div>") +
+      "<p>Con tu código entrarás al <b>Área de alumnos</b> cuando tu pago esté confirmado. La primera vez, tu contraseña es tu <b>DNI</b>.</p>" +
+      '<p><a class="btn btn-naranja" href="' + waLink(texto) + '" target="_blank" rel="noopener">Avisar por WhatsApp</a></p></div></section>';
     window.scrollTo(0, 0);
   }
 
@@ -808,6 +899,27 @@
     }).catch(function (e) { msg.innerHTML = msgHtml("error", e.message || "Error de conexión."); });
   }
 
+  // Calendario de asistencia por mes (como el reporte en PDF): días asistidos en verde
+  var MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+  function calendariosAsistencia(asis, inicio) {
+    var hoy = fechaLocal(), si = {};
+    asis.forEach(function (x) { si[x.fecha] = true; if (x.fecha < inicio) inicio = x.fecha; });
+    var fin = asis.reduce(function (m, x) { return x.fecha > m ? x.fecha : m; }, hoy < inicio ? inicio : hoy);
+    var f = new Date(+inicio.slice(0, 4), +inicio.slice(5, 7) - 1, 1), ult = new Date(+fin.slice(0, 4), +fin.slice(5, 7) - 1, 1), html = "";
+    while (f <= ult) {
+      var y = f.getFullYear(), m = f.getMonth(), dias = new Date(y, m + 1, 0).getDate(), celdas = "";
+      for (var v = 0; v < f.getDay(); v++) celdas += '<span class="vacio"></span>';
+      for (var d = 1; d <= dias; d++) {
+        var iso = y + "-" + dos(m + 1) + "-" + dos(d);
+        celdas += '<span class="' + (si[iso] ? "asistio" : (iso < inicio || iso > hoy) ? "fuera" : "") + '">' + d + "</span>";
+      }
+      html += '<div class="cal"><h4>' + MESES[m] + " de " + y + '</h4><div class="cal-grid">' +
+        ["D", "L", "M", "X", "J", "V", "S"].map(function (x) { return '<b class="dn">' + x + "</b>"; }).join("") + celdas + "</div></div>";
+      f.setMonth(m + 1);
+    }
+    return '<div class="calendarios">' + html + "</div>";
+  }
+
   function tarjetasExclusivos(exs) {
     return exs.length ? '<div class="exclusivos">' + exs.map(function (e) {
       return '<div class="exclusivo"><span class="exclusivo-tag">Exclusivo</span><b>' + esc(e.nombre) + "</b><small>" + e.preguntas.length + " preguntas · " + e.minutos + " minutos</small>" +
@@ -878,7 +990,8 @@
     var exs = simulacrosExclusivos();
     app.innerHTML = cabezaPagina("Área de alumnos", "Hola, " + esc(a.nombres) + ". Este espacio es solo para ti.") +
       '<section class="pagina"><div class="contenedor panel-alumno">' +
-      '<div class="panel-cab"><div><h2>' + esc(a.nombres + " " + a.apellidos) + '</h2><p style="color:var(--gris);margin:0">Código ' + esc(a.codigo) + " · " + esc(a.area || "") + " · " + esc(a.ciclo || C.CICLO) + "</p></div>" +
+      '<div class="panel-cab"><div><h2>' + esc(a.nombres + " " + a.apellidos) + '</h2><p style="color:var(--gris);margin:0">Código ' + esc(a.codigo) + " · " + esc(a.area || "") + " · " + esc(a.ciclo || C.CICLO) + "</p>" +
+      (a.vence ? '<span class="vence-carnet' + (fechaLocal() > a.vence ? " vencido" : "") + '">Carnet ' + (fechaLocal() > a.vence ? "vencido el " : "vigente hasta el ") + esc(a.vence.split("-").reverse().join("/")) + "</span>" : "") + "</div>" +
       '<button class="btn btn-borde-azul" id="btn-salir" type="button">Cerrar sesión</button></div>' +
       '<div class="resumen"><div><strong>' + asis.length + "</strong>días asistidos</div><div><strong>" + (pct == null ? "—" : pct + " %") + "</strong>asistencia</div><div><strong>" + (prom || "—") + "</strong>promedio</div></div>" +
       '<h3>Simulacros exclusivos para alumnos</h3>' + tarjetasExclusivos(exs) +
@@ -886,9 +999,8 @@
       "<h3>Notas</h3>" + (notas.length ? '<table class="tabla"><thead><tr><th>Fecha</th><th>Evaluación</th><th>Curso</th><th>Nota</th></tr></thead><tbody>' +
         notas.map(function (n) { return "<tr><td>" + esc(n.fecha) + "</td><td>" + esc(n.evaluacion) + "</td><td>" + esc(n.curso) + "</td><td><strong>" + esc(n.nota) + "</strong></td></tr>"; }).join("") + "</tbody></table>"
         : "<p>Aún no hay notas registradas.</p>") +
-      '<h3 style="margin-top:28px">Asistencias</h3>' + (asis.length ? '<table class="tabla"><thead><tr><th>Fecha</th><th>Hora de ingreso</th></tr></thead><tbody>' +
-        asis.map(function (x) { return "<tr><td>" + esc(x.fecha) + "</td><td>" + esc(x.hora) + "</td></tr>"; }).join("") + "</tbody></table>"
-        : "<p>Aún no hay asistencias registradas.</p>") +
+      '<h3 style="margin-top:28px">Asistencia</h3>' + calendariosAsistencia(asis, r.inicioCiclo || C.INICIO_CICLO) +
+      '<p style="font-size:.85rem;color:var(--gris)"><span class="punto-verde"></span> Asistió · los días en blanco no asistió o no hubo clases.</p>' +
       '<div class="panel-extras"><details class="panel-clave"><summary>Cambiar mi contraseña</summary><form id="form-clave" novalidate>' + formClave(true) +
       '<button class="btn btn-azul" type="submit">Guardar contraseña</button></form></details>' +
       '<p><button class="btn btn-azul" id="btn-reenviar" type="button">Reenviar mi carnet al correo</button> <span id="msg-reenviar"></span></p></div>' +
@@ -974,11 +1086,13 @@
       X.writeFile(libro, "asistencia-luna-la-rosa-" + (soloHoy ? hoy : "completo-al-" + hoy) + ".xlsx");
     }).catch(function () { alert("No se pudo preparar el Excel. Revisa tu conexión a internet e inténtalo otra vez."); });
   }
-  vistas["/escaner"] = function () {
+  vistas["/escaner"] = function (aviso) {
     var pin = sessionStorage.getItem("morley_pin") || "";
     app.innerHTML = cabezaPagina("Control de ingreso", "Solo para el personal. Escanea el QR del carnet para registrar la asistencia.") +
       '<section class="pagina"><div class="contenedor escaner">' +
-      '<form class="formulario" id="form-pin" style="' + (pin ? "display:none" : "") + '"><div class="campo"><label for="pin">PIN del personal</label><input id="pin" type="password" inputmode="numeric"></div>' +
+      '<form class="formulario" id="form-pin" style="' + (pin ? "display:none" : "") + '">' +
+      (typeof aviso === "string" ? '<div class="mensaje error">' + esc(aviso) + "</div>" : "") +
+      '<div class="campo"><label for="pin">PIN del escáner</label><input id="pin" type="password" inputmode="numeric"></div>' +
       '<button class="btn btn-naranja" style="width:100%;margin-top:14px">Entrar</button></form>' +
       '<div id="zona-escaner" style="' + (pin ? "" : "display:none") + '"><div id="lector"></div><div id="resultado-escaneo"></div>' +
       '<form id="form-manual" class="formulario" style="margin-top:20px;padding:20px"><div class="campo"><label for="manual">¿Sin cámara? Escribe el código del alumno</label><input id="manual" inputmode="numeric" maxlength="10"></div>' +
@@ -1024,7 +1138,12 @@
   function registrarIngreso(datos) {
     datos.pin = sessionStorage.getItem("morley_pin") || "";
     return api.llamar("asistencia", datos).then(function (r) {
-      if (r.error === "PIN incorrecto") { sessionStorage.removeItem("morley_pin"); mostrarEscaneo(r); return; }
+      // PIN equivocado: se apaga la cámara y se vuelve a pedir el PIN (si no, seguiría escaneando sin registrar nada)
+      if (r.error === "PIN incorrecto") {
+        sessionStorage.removeItem("morley_pin"); detenerLector();
+        vistas["/escaner"]("El PIN no es correcto. Escribe el PIN del escáner (el que se puso en la hoja con «Luna La Rosa → Cambiar PIN del escáner»).");
+        return;
+      }
       mostrarEscaneo(r);
       anotarIngreso(datos, r.ok ? (r.repetido ? "Ya había ingresado hoy" : r.sinVerificar ? "Ingreso registrado (sin verificar)" : "Ingreso registrado")
         : "Rechazado: " + (r.error || ""), r.nombre, r.codigo);
