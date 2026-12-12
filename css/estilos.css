@@ -261,6 +261,33 @@ h2{font-size:clamp(1.6rem,3vw,2.2rem);font-weight:800}
 .carnet-mini{display:flex;gap:18px;align-items:center;text-align:left;background:var(--azul);color:#fff;border-radius:16px;padding:20px;margin:24px auto;max-width:460px}
 .carnet-mini img{width:110px;height:110px;background:#fff;border-radius:8px;padding:6px}
 .carnet-mini small{color:#b9c6d4;display:block}
+/* Matrícula: archivos y pago */
+.subir{display:flex;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--borde);border-radius:10px;padding:14px;font-weight:700;color:var(--gris);cursor:pointer;background:#fff;margin-top:4px}
+.subir:hover{border-color:var(--turquesa);color:var(--azul)}
+.subir input{display:none}
+.campo.invalido .subir{border-color:var(--error)}
+.prev-foto{display:block;width:120px;height:160px;object-fit:cover;border-radius:8px;border:2px solid var(--azul);margin-top:10px}
+.prev-comprobante{display:block;max-width:220px;max-height:260px;border-radius:8px;border:1px solid var(--borde);margin-top:10px}
+.total-pago{display:flex;justify-content:space-between;align-items:center;background:var(--azul);color:#fff;border-radius:12px;padding:14px 18px}
+.total-pago b{font-size:1.6rem;color:var(--naranja)}
+.pago-detalle{margin:8px 0 0;font-size:.9rem;color:var(--gris)}
+.pasos-matricula{display:grid;gap:10px;text-align:left;max-width:460px;margin:20px auto}
+.pasos-matricula .paso{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--borde);border-radius:12px;padding:12px 14px;font-weight:600}
+.pasos-matricula .paso b{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#eef1f4;color:var(--gris)}
+.pasos-matricula .paso.hecho b{background:var(--ok);color:#fff}
+/* Calendario de asistencia (Área de alumnos) */
+.calendarios{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:10px 0 6px}
+.cal{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:12px}
+.cal h4{margin:0 0 8px;font-size:.95rem}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:.8rem}
+.cal-grid .dn{font-weight:800;color:var(--gris);font-size:.72rem}
+.cal-grid span{display:grid;place-items:center;aspect-ratio:1;border-radius:50%;border:1px solid var(--borde)}
+.cal-grid span.vacio{border:0}
+.cal-grid span.asistio{background:#2EAD64;border-color:#2EAD64;color:#fff;font-weight:800}
+.cal-grid span.fuera{color:#c3c9cf}
+.punto-verde{display:inline-block;width:12px;height:12px;border-radius:50%;background:#2EAD64;vertical-align:middle}
+.vence-carnet{display:inline-block;margin-top:6px;font-weight:700;font-size:.9rem;border-radius:999px;padding:4px 12px;background:#e8f6ee;color:var(--ok)}
+.vence-carnet.vencido{background:#fdecea;color:var(--error)}
 
 /* consulta */
 .tabla{width:100%;border-collapse:collapse;background:#fff}
