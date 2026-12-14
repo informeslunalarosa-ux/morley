@@ -1109,7 +1109,13 @@
   function pintarPanel(r, s) {
     var a = r.alumno, asis = r.asistencias || [], notas = r.notas || [];
     var pct = r.diasClase ? Math.round(asis.length / r.diasClase * 100) : null;
-    var prom = notas.length ? (notas.reduce(function (t, n) { return t + Number(n.nota); }, 0) / notas.length).toFixed(1) : null;
+    // Puntaje sobre su máximo (las notas antiguas sin «sobre» son de 0 a 20). Promedio: «45.5 / 60» si todas tienen el mismo máximo; si no, en %.
+    notas.forEach(function (n) { n.nota = Number(String(n.nota).replace(",", ".")) || 0; n.sobre = Number(n.sobre) || 20; });
+    var prom = null;
+    if (notas.length) {
+      var pctProm = notas.reduce(function (t, n) { return t + n.nota / n.sobre; }, 0) / notas.length;
+      prom = notas.every(function (n) { return n.sobre === notas[0].sobre; }) ? (Math.round(pctProm * notas[0].sobre * 10) / 10) + " / " + notas[0].sobre : Math.round(pctProm * 100) + " %";
+    }
     var exs = simulacrosExclusivos(), ciclo = a.ciclo || C.CICLO, univ = ciclo === CICLO_UNIV;
     app.innerHTML = cabezaPagina("Área de alumnos", "Hola, " + esc(a.nombres) + ". Este espacio es solo para ti.") +
       '<section class="pagina"><div class="contenedor panel-alumno">' +
@@ -1123,8 +1129,8 @@
         seccionMateriales(r.materiales || [], ciclo) +
         '<h3>Simulacros exclusivos para alumnos</h3>' + tarjetasExclusivos(exs) +
         '<p style="margin-top:10px"><a href="#/exclusivos">Ir a la pestaña de simulacros exclusivos →</a></p>') +
-      "<h3>Notas</h3>" + (notas.length ? '<table class="tabla"><thead><tr><th>Fecha</th><th>Evaluación</th><th>Curso</th><th>Nota</th></tr></thead><tbody>' +
-        notas.map(function (n) { return "<tr><td>" + esc(n.fecha) + "</td><td>" + esc(n.evaluacion) + "</td><td>" + esc(n.curso) + "</td><td><strong>" + esc(n.nota) + "</strong></td></tr>"; }).join("") + "</tbody></table>"
+      "<h3>Notas</h3>" + (notas.length ? '<table class="tabla"><thead><tr><th>Fecha</th><th>Evaluación</th><th>Curso</th><th>Puntaje</th></tr></thead><tbody>' +
+        notas.map(function (n) { return "<tr><td>" + esc(String(n.fecha).split("-").reverse().join("/")) + "</td><td>" + esc(n.evaluacion) + "</td><td>" + esc(n.curso) + "</td><td><strong>" + esc(Math.round(n.nota * 10) / 10) + "</strong> / " + esc(n.sobre) + "</td></tr>"; }).join("") + "</tbody></table>"
         : "<p>Aún no hay notas registradas.</p>") +
       (univ ? "" : '<h3 style="margin-top:28px">Asistencia</h3>' + calendariosAsistencia(asis, r.inicioCiclo || C.INICIO_CICLO) +
         '<p style="font-size:.85rem;color:var(--gris)"><span class="punto-verde"></span> Asistió · los días en blanco no asistió o no hubo clases.</p>') +
