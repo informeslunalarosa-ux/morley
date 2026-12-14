@@ -88,6 +88,45 @@
         if (!b) return { ok: false, error: "No existe ese código en este celular." };
         x.notas.push({ codigo: d.codigo, fecha: d.fecha, evaluacion: d.evaluacion, curso: d.curso, nota: d.nota }); guardar(x);
         return { ok: true, mensaje: "Nota guardada para " + b.nombres + " " + b.apellidos + "." };
+      // ----- Profesores (demostración; igual lógica que Codigo.gs) -----
+      case "profesores": return { ok: true, lista: (x.profes || []).map(function (p, i) { return Object.assign({ fila: i }, p); }) };
+      case "guardarProfesor":
+        if (!d.nombre) return { ok: false, error: "Escribe el nombre del profesor." };
+        if (!(+d.tarifa > 0)) return { ok: false, error: "Escribe la tarifa por hora." };
+        x.profes = x.profes || [];
+        var dp = { nombre: d.nombre, dni: d.dni || "", celular: d.celular || "", cursos: d.cursos || "", tarifa: +d.tarifa, estado: d.estado === "Inactivo" ? "Inactivo" : "Activo" };
+        if (d.codigo) { var pe = x.profes.filter(function (p) { return p.codigo === d.codigo; })[0]; if (!pe) return { ok: false, error: "Ese profesor ya no existe." }; Object.assign(pe, dp); guardar(x); return { ok: true, mensaje: "Datos de " + d.nombre + " actualizados." }; }
+        var mx = 0; x.profes.forEach(function (p) { mx = Math.max(mx, parseInt(p.codigo.slice(1), 10)); });
+        dp.codigo = "P" + ("00" + (mx + 1)).slice(-3); x.profes.push(dp); guardar(x);
+        return { ok: true, codigo: dp.codigo, mensaje: "Profesor registrado con el código " + dp.codigo + "." };
+      case "clase":
+        var pc = (x.profes || []).filter(function (p) { return p.codigo === d.profesor; })[0];
+        if (!pc) return { ok: false, error: "Elige un profesor." };
+        var hs = Math.round(+d.horas * 100) / 100; if (!(hs > 0 && hs <= 12)) return { ok: false, error: "Las horas van de 0.25 a 12." };
+        x.clases = x.clases || [];
+        var mc = Math.round(hs * pc.tarifa * 100) / 100;
+        x.clases.push({ fecha: d.fecha, profesor: pc.codigo, nombre: pc.nombre, ciclo: d.ciclo, curso: d.curso, horas: hs, tarifa: pc.tarifa, monto: mc }); guardar(x);
+        return { ok: true, mensaje: "Clase registrada: " + pc.nombre + " · " + d.curso + " · " + hs + " h = " + soles(mc) + "." };
+      case "clases":
+        return { ok: true, lista: (x.clases || []).map(function (c, i) { return Object.assign({ fila: i }, c); })
+          .filter(function (c) { return (!d.fecha || c.fecha === d.fecha) && (!d.mes || c.fecha.slice(0, 7) === d.mes) && (!d.profesor || c.profesor === d.profesor); }).reverse() };
+      case "borrarClase":
+        var cb = (x.clases || [])[d.fila];
+        if (!cb || cb.profesor !== d.profesor || cb.fecha !== d.fecha || cb.horas !== +d.horas) return { ok: false, error: "La lista cambió. Vuelve a abrirla." };
+        x.clases.splice(d.fila, 1); guardar(x); return { ok: true };
+      case "planilla":
+        var mp = /^\d{4}-\d{2}$/.test(d.mes || "") ? d.mes : mes;
+        var ms = (x.clases || []).map(function (c) { return c.fecha.slice(0, 7); }).concat([mp]).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
+        var pp = {}; (x.pagosProf || []).forEach(function (p) { if (p.mes === mp) pp[p.profesor] = (pp[p.profesor] || 0) + p.monto; });
+        var pl = {}; (x.profes || []).forEach(function (p) { pl[p.codigo] = { codigo: p.codigo, nombre: p.nombre, tarifa: p.tarifa, estado: p.estado, celular: p.celular, horas: 0, monto: 0, clases: 0, porCurso: {} }; });
+        (x.clases || []).filter(function (c) { return c.fecha.slice(0, 7) === mp; }).forEach(function (c) {
+          var q = pl[c.profesor]; if (!q) return; q.horas += c.horas; q.monto += c.monto; q.clases++; q.porCurso[c.curso] = (q.porCurso[c.curso] || 0) + c.horas; });
+        return { ok: true, mes: mp, meses: ms, lista: Object.keys(pl).map(function (k) { var q = pl[k]; q.pagado = pp[k] || 0; q.monto = Math.round(q.monto * 100) / 100; q.saldo = Math.round((q.monto - q.pagado) * 100) / 100; return q; })
+          .filter(function (q) { return q.clases || q.pagado || q.estado === "Activo"; }).sort(function (a, b) { return b.monto - a.monto; }) };
+      case "pagoProfesor":
+        if (!(+d.monto > 0)) return { ok: false, error: "El monto no es válido." };
+        x.pagosProf = x.pagosProf || []; x.pagosProf.push({ fecha: hoy(), profesor: d.profesor, mes: d.mes, monto: Math.round(+d.monto * 100) / 100, metodo: d.metodo }); guardar(x);
+        return { ok: true, mensaje: "Pago de " + soles(d.monto) + " registrado (" + d.mes + ")." };
       case "salon":
         var gr = function (c) { return c === "Ciclo Escolar" || c === "Ciclo Universitario" ? c : "Ciclo Preuniversitario"; };
         var prev = {}; (x.notas || []).forEach(function (n) { if (n.evaluacion === d.evaluacion && n.fecha === d.fecha) prev[n.codigo] = n.nota; });
@@ -481,6 +520,179 @@
       }).catch(function (x) { b.disabled = false; m.innerHTML = msg("error", x.message || "Sin conexión."); });
     });
     contar();
+  }
+
+  // ---------- Profesores: registrar clases, planilla del mes y lista de profesores ----------
+  var subProf = "clase";
+  vistas.profesores = function () {
+    app.innerHTML = '<h2>🏫 Profesores</h2><div class="segmento">' +
+      [["clase", "Registrar clase"], ["planilla", "Planilla"], ["lista", "Profesores"]].map(function (s) {
+        return '<button type="button" data-s="' + s[0] + '"' + (s[0] === subProf ? ' class="activo"' : "") + ">" + s[1] + "</button>";
+      }).join("") + '</div><div id="prof"><p class="vacio">Cargando…</p></div>';
+    Array.prototype.forEach.call(app.querySelectorAll(".segmento button"), function (b) {
+      b.addEventListener("click", function () { subProf = b.getAttribute("data-s"); vistas.profesores(); });
+    });
+    ({ clase: profClase, planilla: profPlanilla, lista: profLista })[subProf]();
+  };
+  function opcionesProf(lista, sel) {
+    return lista.filter(function (p) { return p.estado === "Activo"; }).map(function (p) {
+      return '<option value="' + esc(p.codigo) + '"' + (p.codigo === sel ? " selected" : "") + ">" + esc(p.nombre) + " · " + soles(p.tarifa) + "/h</option>";
+    }).join("");
+  }
+
+  // Registrar clase: profesor, fecha, ciclo, curso y horas → monto = horas × tarifa
+  function profClase() {
+    api("profesores").then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      var activos = r.lista.filter(function (p) { return p.estado === "Activo"; });
+      if (!activos.length) { $("#prof").innerHTML = '<p class="vacio">Primero registra a los profesores en <b>Profesores</b>.</p>'; return; }
+      var p0 = localStorage.getItem("llr_admin_prof") || activos[0].codigo, f0 = localStorage.getItem("llr_admin_fclase") || hoy();
+      $("#prof").innerHTML = '<form id="f-clase" class="tarjeta">' +
+        '<label for="c-prof">Profesor</label><select id="c-prof">' + opcionesProf(r.lista, p0) + "</select>" +
+        '<div class="fila2"><div><label for="c-fecha">Fecha</label><input id="c-fecha" type="date" value="' + esc(f0) + '"></div>' +
+        '<div><label for="c-ciclo">Ciclo</label><select id="c-ciclo">' + GRUPOS.map(function (g) { return "<option>" + g + "</option>"; }).join("") + "</select></div></div>" +
+        '<label for="c-curso">Curso</label><input id="c-curso" list="l-cursos" maxlength="60" placeholder="Ej.: Álgebra"><datalist id="l-cursos"></datalist>' +
+        '<label for="c-horas">Horas dictadas</label><div class="horas"><input id="c-horas" type="number" min="0.25" max="12" step="0.25" inputmode="decimal" placeholder="1.5">' +
+        [1, 1.5, 2, 3].map(function (h) { return '<button type="button" class="chip-h" data-h="' + h + '">' + h + " h</button>"; }).join("") + "</div>" +
+        '<div class="monto-clase" id="c-monto"></div><div id="m-clase"></div><button class="btn btn-naranja mt" type="submit" id="b-clase">Registrar clase</button></form>' +
+        '<h3 id="t-dia"></h3><div id="clases-dia"></div>';
+      var porCod = {}; r.lista.forEach(function (p) { porCod[p.codigo] = p; });
+      var calc = function () {
+        var p = porCod[$("#c-prof").value], h = +$("#c-horas").value;
+        $("#l-cursos").innerHTML = String(p && p.cursos || "").split(/[,;]/).map(function (c) { return c.trim() ? '<option value="' + esc(c.trim()) + '">' : ""; }).join("");
+        $("#c-monto").innerHTML = p && h > 0 ? h + " h × " + soles(p.tarifa) + " = <b>" + soles(Math.round(h * p.tarifa * 100) / 100) + "</b>" : "";
+      };
+      var cargarDia = function () {
+        var f = $("#c-fecha").value; $("#t-dia").textContent = "Clases del " + bonita(f);
+        api("clases", { fecha: f }).then(function (x) {
+          if (!x.ok) throw new Error(x.error);
+          var tot = x.lista.reduce(function (t, c) { return t + c.monto; }, 0);
+          $("#clases-dia").innerHTML = x.lista.length ? x.lista.map(function (c) {
+            return '<div class="compra"><div><b>' + esc(c.nombre) + "</b><small>" + esc(c.curso) + " · " + esc(c.ciclo) + " · " + c.horas + " h × " + soles(c.tarifa) + "</small></div>" +
+              '<div class="monto">' + soles(c.monto) + '<button class="reset borrar-clase" type="button" data-fila="' + c.fila + '" data-prof="' + esc(c.profesor) + '" data-fecha="' + esc(c.fecha) + '" data-horas="' + c.horas + '">Borrar</button></div></div>';
+          }).join("") + '<div class="total"><span>Total del día</span><b>' + soles(tot) + "</b></div>" : '<p class="vacio">No hay clases registradas este día.</p>';
+          Array.prototype.forEach.call(app.querySelectorAll(".borrar-clase"), function (b) {
+            b.addEventListener("click", function () {
+              if (!confirm("¿Borrar esta clase?")) return;
+              api("borrarClase", { fila: b.getAttribute("data-fila"), profesor: b.getAttribute("data-prof"), fecha: b.getAttribute("data-fecha"), horas: b.getAttribute("data-horas") })
+                .then(function (y) { if (!y.ok) alert(y.error); cargarDia(); });
+            });
+          });
+        }).catch(function (e) { $("#clases-dia").innerHTML = msg("error", e.message || "Sin conexión."); });
+      };
+      $("#c-prof").addEventListener("change", calc); $("#c-horas").addEventListener("input", calc);
+      $("#c-fecha").addEventListener("change", cargarDia);
+      Array.prototype.forEach.call(app.querySelectorAll(".chip-h"), function (b) { b.addEventListener("click", function () { $("#c-horas").value = b.getAttribute("data-h"); calc(); }); });
+      $("#f-clase").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var d = { profesor: $("#c-prof").value, fecha: $("#c-fecha").value, ciclo: $("#c-ciclo").value, curso: $("#c-curso").value.trim(), horas: $("#c-horas").value, quien: localStorage.getItem("llr_admin_quien") || "" }, m = $("#m-clase");
+        if (!d.curso) return (m.innerHTML = msg("error", "Escribe el curso."));
+        if (!(+d.horas > 0 && +d.horas <= 12)) return (m.innerHTML = msg("error", "Escribe las horas (por ejemplo 1.5)."));
+        localStorage.setItem("llr_admin_prof", d.profesor); localStorage.setItem("llr_admin_fclase", d.fecha);
+        var b = $("#b-clase"); b.disabled = true; m.innerHTML = msg("ok", "Guardando…");
+        api("clase", d).then(function (x) {
+          b.disabled = false; m.innerHTML = msg(x.ok ? "ok" : "error", x.ok ? "✔ " + x.mensaje : x.error);
+          if (x.ok) { $("#c-curso").value = ""; $("#c-horas").value = ""; calc(); cargarDia(); }
+        }).catch(function (x) { b.disabled = false; m.innerHTML = msg("error", x.message || "Sin conexión."); });
+      });
+      calc(); cargarDia();
+    }).catch(function (e) { $("#prof").innerHTML = msg("error", e.message || "Sin conexión."); });
+  }
+
+  // Planilla del mes: horas y monto de cada profesor, lo pagado y el saldo; desde aquí se registra el pago
+  function profPlanilla(mes) {
+    api("planilla", { mes: mes || "" }).then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      var t = r.lista.reduce(function (a, p) { a.horas += p.horas; a.monto += p.monto; a.pagado += p.pagado; return a; }, { horas: 0, monto: 0, pagado: 0 });
+      $("#prof").innerHTML = '<div class="metas-cab"><h3>Planilla de ' + esc(nombreMes(r.mes)) + '</h3><select id="mes-plan" aria-label="Mes">' +
+        r.meses.map(function (m) { return '<option value="' + esc(m) + '"' + (m === r.mes ? " selected" : "") + ">" + esc(nombreMes(m)) + "</option>"; }).join("") + "</select></div>" +
+        '<div class="kpis"><div class="kpi"><b>' + (Math.round(t.horas * 100) / 100) + '</b><span>horas dictadas</span></div><div class="kpi"><b>' + soles(t.monto) + '</b><span>total a pagar</span></div>' +
+        '<div class="kpi"><b>' + soles(t.pagado) + '</b><span>ya pagado</span></div><div class="kpi' + (t.monto - t.pagado > 0.004 ? " alerta" : "") + '"><b>' + soles(t.monto - t.pagado) + "</b><span>por pagar</span></div></div>" +
+        (r.lista.length ? r.lista.map(function (p) {
+          var cursos = Object.keys(p.porCurso).map(function (c) { return esc(c) + " " + (Math.round(p.porCurso[c] * 100) / 100) + " h"; }).join(" · ");
+          var estado = p.monto === 0 ? "" : p.saldo <= 0.004 ? '<span class="estado Activo">Pagado</span>' : p.pagado > 0 ? '<span class="estado Deuda">Pago parcial</span>' : '<span class="estado Pendiente">Por pagar</span>';
+          return '<div class="persona"><div class="cab"><div><b>' + esc(p.nombre) + "</b><small>" + p.horas + " h en " + p.clases + " clase" + (p.clases === 1 ? "" : "s") + " · tarifa " + soles(p.tarifa) + "/h</small>" +
+            (cursos ? "<small>" + cursos + "</small>" : "") + '<small>Ganado <b>' + soles(p.monto) + "</b> · pagado " + soles(p.pagado) + (p.saldo > 0.004 ? ' · <b class="txt-error">saldo ' + soles(p.saldo) + "</b>" : "") + "</small></div>" + estado + "</div>" +
+            '<div class="acciones"><button class="reset ver-clases" type="button" data-cod="' + esc(p.codigo) + '">Ver clases</button>' +
+            (p.saldo > 0.004 ? '<button class="btn-pagar-prof" type="button" data-cod="' + esc(p.codigo) + '" data-saldo="' + p.saldo + '">💵 Registrar pago</button>' : "") +
+            (p.celular ? '<a class="wa" href="https://wa.me/51' + esc(String(p.celular).replace(/\D/g, "")) + "?text=" + encodeURIComponent("Hola " + p.nombre.split(" ")[0] + ", tu planilla de " + nombreMes(r.mes) + ": " + p.horas + " horas, total " + soles(p.monto) + ".") + '" target="_blank" rel="noopener">WhatsApp</a>' : "") +
+            '</div><div class="det-clases"></div></div>';
+        }).join("") : '<p class="vacio">No hay profesores ni clases en este mes.</p>');
+      $("#mes-plan").addEventListener("change", function () { profPlanilla(this.value); });
+      Array.prototype.forEach.call(app.querySelectorAll(".ver-clases"), function (b) {
+        b.addEventListener("click", function () {
+          var caja = b.closest(".persona").querySelector(".det-clases");
+          if (caja.innerHTML) { caja.innerHTML = ""; return; }
+          caja.innerHTML = '<p class="vacio">Cargando…</p>';
+          api("clases", { mes: r.mes, profesor: b.getAttribute("data-cod") }).then(function (x) {
+            caja.innerHTML = x.lista.length ? '<table class="tabla-clases"><tr><th>Fecha</th><th>Curso</th><th>Horas</th><th>Monto</th></tr>' + x.lista.slice().reverse().map(function (c) {
+              return "<tr><td>" + esc(bonita(c.fecha)) + "</td><td>" + esc(c.curso) + "</td><td>" + c.horas + "</td><td>" + soles(c.monto) + "</td></tr>";
+            }).join("") + "</table>" : '<p class="vacio">Sin clases en este mes.</p>';
+          });
+        });
+      });
+      Array.prototype.forEach.call(app.querySelectorAll(".btn-pagar-prof"), function (b) {
+        b.addEventListener("click", function () {
+          var caja = b.closest(".persona").querySelector(".det-clases");
+          caja.innerHTML = '<div class="form-pago"><div class="fila2"><div><label>Monto (S/)</label><input class="pp-monto" type="number" step="0.01" inputmode="decimal" value="' + b.getAttribute("data-saldo") + '"></div>' +
+            '<div><label>Método</label><select class="pp-metodo"><option>Efectivo</option><option>Yape</option><option>Plin</option><option>Transferencia</option></select></div></div>' +
+            '<label>N.° de operación (opcional)</label><input class="pp-op" maxlength="30"><button class="btn btn-naranja mt pp-guardar" type="button">Guardar pago</button><div class="pp-msg"></div></div>';
+          caja.querySelector(".pp-guardar").addEventListener("click", function () {
+            var g = this; g.disabled = true;
+            api("pagoProfesor", { profesor: b.getAttribute("data-cod"), mes: r.mes, monto: caja.querySelector(".pp-monto").value, metodo: caja.querySelector(".pp-metodo").value,
+              operacion: caja.querySelector(".pp-op").value.trim(), quien: localStorage.getItem("llr_admin_quien") || "" }).then(function (x) {
+              if (!x.ok) { g.disabled = false; caja.querySelector(".pp-msg").innerHTML = msg("error", x.error); return; }
+              alert(x.mensaje); profPlanilla(r.mes);
+            }).catch(function (e) { g.disabled = false; caja.querySelector(".pp-msg").innerHTML = msg("error", e.message || "Sin conexión."); });
+          });
+        });
+      });
+    }).catch(function (e) { $("#prof").innerHTML = msg("error", e.message || "Sin conexión."); });
+  }
+
+  // Lista de profesores: agregar y editar (nombre, DNI, celular, cursos, tarifa por hora, estado)
+  function profLista() {
+    api("profesores").then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      var form = function (p) {
+        p = p || {};
+        return '<form class="tarjeta f-profe" data-cod="' + esc(p.codigo || "") + '"><h3 style="margin-top:0">' + (p.codigo ? "Editar " + esc(p.codigo) : "Nuevo profesor") + "</h3>" +
+          '<label>Nombres y apellidos</label><input class="fp-nombre" maxlength="80" value="' + esc(p.nombre || "") + '">' +
+          '<div class="fila2"><div><label>Tarifa por hora (S/)</label><input class="fp-tarifa" type="number" min="1" step="0.5" inputmode="decimal" value="' + esc(p.tarifa || "") + '" placeholder="20"></div>' +
+          '<div><label>Estado</label><select class="fp-estado"><option' + (p.estado !== "Inactivo" ? " selected" : "") + ">Activo</option><option" + (p.estado === "Inactivo" ? " selected" : "") + ">Inactivo</option></select></div></div>" +
+          '<div class="fila2"><div><label>DNI</label><input class="fp-dni" inputmode="numeric" maxlength="8" value="' + esc(p.dni || "") + '"></div>' +
+          '<div><label>Celular</label><input class="fp-cel" inputmode="numeric" maxlength="9" value="' + esc(p.celular || "") + '"></div></div>' +
+          '<label>Cursos que dicta (separados por coma)</label><input class="fp-cursos" maxlength="200" value="' + esc(p.cursos || "") + '" placeholder="Álgebra, Aritmética">' +
+          '<div class="fp-msg"></div><button class="btn btn-naranja mt" type="submit">' + (p.codigo ? "Guardar cambios" : "Registrar profesor") + "</button></form>";
+      };
+      $("#prof").innerHTML = form() + "<h3>Profesores registrados</h3>" + (r.lista.length ? r.lista.map(function (p) {
+        return '<div class="persona"><div class="cab"><div><b>' + esc(p.nombre) + "</b><small>" + esc(p.codigo) + " · " + soles(p.tarifa) + " por hora" + (p.celular ? " · " + esc(p.celular) : "") + "</small>" +
+          (p.cursos ? "<small>" + esc(p.cursos) + "</small>" : "") + '</div><span class="estado ' + (p.estado === "Activo" ? "Activo" : "Retirado") + '">' + esc(p.estado) + "</span></div>" +
+          '<div class="acciones"><button class="reset editar-prof" type="button" data-cod="' + esc(p.codigo) + '">Editar</button></div><div class="edit-prof"></div></div>';
+      }).join("") : '<p class="vacio">Todavía no hay profesores.</p>');
+      var porCod = {}; r.lista.forEach(function (p) { porCod[p.codigo] = p; });
+      var activar = function (f) {
+        f.addEventListener("submit", function (e) {
+          e.preventDefault();
+          var d = { codigo: f.getAttribute("data-cod"), nombre: f.querySelector(".fp-nombre").value.trim(), tarifa: f.querySelector(".fp-tarifa").value, estado: f.querySelector(".fp-estado").value,
+            dni: f.querySelector(".fp-dni").value.trim(), celular: f.querySelector(".fp-cel").value.trim(), cursos: f.querySelector(".fp-cursos").value.trim() };
+          var m = f.querySelector(".fp-msg");
+          if (!d.nombre) return (m.innerHTML = msg("error", "Escribe el nombre."));
+          if (!(+d.tarifa > 0)) return (m.innerHTML = msg("error", "Escribe la tarifa por hora."));
+          m.innerHTML = msg("ok", "Guardando…");
+          api("guardarProfesor", d).then(function (x) { if (!x.ok) return (m.innerHTML = msg("error", x.error)); alert(x.mensaje); profLista(); })
+            .catch(function (x) { m.innerHTML = msg("error", x.message || "Sin conexión."); });
+        });
+      };
+      activar(app.querySelector(".f-profe"));
+      Array.prototype.forEach.call(app.querySelectorAll(".editar-prof"), function (b) {
+        b.addEventListener("click", function () {
+          var caja = b.closest(".persona").querySelector(".edit-prof");
+          if (caja.innerHTML) { caja.innerHTML = ""; return; }
+          caja.innerHTML = form(porCod[b.getAttribute("data-cod")]); activar(caja.querySelector("form"));
+        });
+      });
+    }).catch(function (e) { $("#prof").innerHTML = msg("error", e.message || "Sin conexión."); });
   }
 
   // ---------- Compras ----------
