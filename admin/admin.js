@@ -89,7 +89,7 @@
         x.notas.push({ codigo: d.codigo, fecha: d.fecha, evaluacion: d.evaluacion, curso: d.curso, nota: d.nota }); guardar(x);
         return { ok: true, mensaje: "Nota guardada para " + b.nombres + " " + b.apellidos + "." };
       case "salon":
-        var gr = function (c) { return c === "Ciclo Escolar" || c === "Ciclo Universitario" ? c : "Preuniversitario"; };
+        var gr = function (c) { return c === "Ciclo Escolar" || c === "Ciclo Universitario" ? c : "Ciclo Preuniversitario"; };
         var prev = {}; (x.notas || []).forEach(function (n) { if (n.evaluacion === d.evaluacion && n.fecha === d.fecha) prev[n.codigo] = n.nota; });
         return { ok: true, lista: (x.alumnos || []).filter(function (a) { var e = a.estado || "Activo"; return (e === "Activo" || e === "Deuda") && gr(a.ciclo || C.CICLO) === d.grupo; })
           .map(function (a) { return { codigo: a.codigo, nombre: a.apellidos + ", " + a.nombres, nota: prev.hasOwnProperty(a.codigo) ? prev[a.codigo] : "" }; })
@@ -135,8 +135,8 @@
         return { ok: true, codigo: ex.codigo, mensaje: "Acceso creado: código " + ex.codigo + ", contraseña = su DNI. (En demostración no se envía el correo.)" };
       case "metas":
         // Demostración: los mismos números iniciales que la hoja «Metas» del sistema real
-        var M = x.metas || [["2027-01", "Preuniversitario", 12310, 220], ["2027-01", "Ciclo Escolar", 4500, 210], ["2027-01", "Ciclo Universitario", 1200, 200], ["2027-02", "Preuniversitario", 12120, 230]];
-        var grupo = function (c) { return c === "Ciclo Escolar" || c === "Ciclo Universitario" ? c : "Preuniversitario"; };
+        var M = x.metas || [["2027-01", "Ciclo Preuniversitario", 12310, 220], ["2027-01", "Ciclo Escolar", 4500, 210], ["2027-01", "Ciclo Universitario", 1200, 200], ["2027-02", "Ciclo Preuniversitario", 12120, 230]];
+        var grupo = function (c) { return c === "Ciclo Escolar" || c === "Ciclo Universitario" ? c : "Ciclo Preuniversitario"; };
         var meses = M.map(function (m) { return m[0]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
         var mesSel = meses.indexOf(d.mes) >= 0 ? d.mes : (meses.filter(function (v) { return v >= mes; })[0] || meses[meses.length - 1]);
         var cnt = {}, cic = {};
@@ -402,9 +402,9 @@
     "Lenguaje", "Razonamiento Verbal", "Literatura", "Historia", "Geografía", "Economía", "Psicología y Filosofía", "Educación Cívica", "Inglés"];
   // Notas de todo el salón de una vez: se elige la evaluación, se carga la lista y se escribe
   // cuántas respondió bien cada alumno (1 punto por pregunta). Volver a guardar corrige, no duplica.
-  var GRUPOS = ["Preuniversitario", "Ciclo Escolar", "Ciclo Universitario"];
+  var GRUPOS = ["Ciclo Preuniversitario", "Ciclo Escolar", "Ciclo Universitario"];
   vistas.notas = function () {
-    var g0 = localStorage.getItem("llr_admin_grupo") || "Preuniversitario", n0 = localStorage.getItem("llr_admin_preg") || "60";
+    var g0 = localStorage.getItem("llr_admin_grupo") || "Ciclo Preuniversitario", n0 = localStorage.getItem("llr_admin_preg") || "60";
     app.innerHTML = '<h2>📝 Notas del salón</h2><form id="f-ev" class="tarjeta">' +
       '<label for="n-eval">Evaluación</label><input id="n-eval" maxlength="60" placeholder="Ej.: Simulacro 1" value="' + esc(localStorage.getItem("llr_admin_eval") || "") + '">' +
       '<div class="fila2"><div><label for="n-fecha">Fecha</label><input id="n-fecha" type="date" value="' + hoy() + '"></div>' +
@@ -527,7 +527,7 @@
     }).catch(function (e) { $("#compras").innerHTML = msg("error", e.message || "Sin conexión."); });
   };
   // ---------- Materiales (links que ven los alumnos en su Área, según su ciclo) ----------
-  var PARA = [["Ciclo Universitario", "Ciclo Universitario"], ["Ciclo Escolar", "Ciclo Escolar"], ["Preuniversitario", "Preuniversitario (Verano y Regular)"], ["Todos", "Todos los alumnos"]];
+  var PARA = [["Ciclo Universitario", "Ciclo Universitario"], ["Ciclo Escolar", "Ciclo Escolar"], ["Ciclo Preuniversitario", "Ciclo Preuniversitario (Verano y Regular)"], ["Todos", "Todos los alumnos"]];
   var TIPOS = ["Libro", "PDF", "Video", "Práctica", "Otro"];
   var ICONOS = { Libro: "📘", PDF: "📄", Video: "🎬", "Práctica": "✏️", Otro: "🔗" };
   vistas.materiales = function () {
@@ -617,6 +617,11 @@
   $("#salir").addEventListener("click", function () { if (confirm("¿Cerrar sesión en este celular?")) { localStorage.removeItem(CLAVE_SESION); pintarLogin(); } });
   $("#demo").hidden = !DEMO;
   window.addEventListener("hashchange", enrutar);
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () { /* sin modo sin conexión */ });
+  if ("serviceWorker" in navigator) {
+    // updateViaCache "none": el celular siempre revisa si hay un sw.js nuevo; cuando lo hay, la app se recarga una vez con lo nuevo
+    var habiaControl = !!navigator.serviceWorker.controller, recargado = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () { if (habiaControl && !recargado) { recargado = true; location.reload(); } });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) { reg.update(); }).catch(function () { /* sin modo sin conexión */ });
+  }
   if (sesion()) arrancar(); else pintarLogin();
 })();
