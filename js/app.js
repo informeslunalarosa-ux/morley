@@ -1,4 +1,4 @@
-/* =============================================================
+﻿/* =============================================================
    Centro Educativo Luna La Rosa — sitio web (sin frameworks)
    Rutas: #/  #/academia  #/ciclos  #/ingresantes  #/matricula
           #/alumnos (área de alumnos)  #/escaner (personal)
@@ -422,7 +422,7 @@
   var CICLO_ESCOLAR = "Ciclo Escolar";   // este ciclo tiene su propio formulario de inscripción y su carnet muestra el grado
   var CICLO_UNIV = "Ciclo Universitario"; // solo acceso al Área de alumnos (materiales y notas), sin carnet ni asistencia
   // Grupos para materiales y ranking: Verano Intensivo y Regular forman «Preuniversitario» (igual que grupoDe en Codigo.gs)
-  function grupoCiclo(c) { return c === CICLO_ESCOLAR || c === CICLO_UNIV ? c : "Preuniversitario"; }
+  function grupoCiclo(c) { return c === CICLO_ESCOLAR || c === CICLO_UNIV ? c : "Ciclo Preuniversitario"; }
   var PRECIO_CICLO = {}; PRECIO_CICLO[C.CICLO] = 220; PRECIO_CICLO["Ciclo Regular"] = 250; PRECIO_CICLO["Ciclo Escolar"] = 210;
   function montoMatricula(ciclo) { return PRECIO_CICLO[ciclo] + (C.MATRICULA_GRATIS ? 0 : (C.MATRICULA || 0)); }
 
@@ -648,7 +648,7 @@
         campo("area", "Área", select("area", ["Ingenierías", "Sociales", "Biomédicas"]), { ayuda: "Elige el área de la carrera a la que postulas." }) +
         campo("universidad", "Universidad a la que postulas", select("universidad", ["UNA Puno", "UNAJ Juliaca", "UNSA Arequipa", "UNI Lima", "UNSAAC Cusco", "Beca 18 u otra beca", "Instituto (pedagógico, de deporte u otro)", "Otra"])) +
         campo("carrera", "Carrera a la que postulas", input("carrera", "text"), { ancho: true });
-    app.innerHTML = cabezaPagina(escolar ? "Inscripción · Ciclo Escolar" : "Inscripción · Preuniversitario",
+    app.innerHTML = cabezaPagina(escolar ? "Inscripción · Ciclo Escolar" : "Inscripción · Ciclo Preuniversitario",
         escolar ? "Para escolares de 1.° a 5.° de secundaria. Completa los datos del estudiante y de su apoderado, sube su foto y su DNI, y registra el pago. Cuando lo confirmemos te enviaremos su carnet con foto y QR."
           : "Completa tus datos, sube tu foto y tu DNI, y registra tu pago. Cuando confirmemos el pago te enviaremos tu carnet con foto y QR.") +
       '<section class="pagina"><div class="contenedor">' +
