@@ -1,7 +1,7 @@
 ﻿// Service worker mínimo: guarda la «cáscara» de la app para que abra sin conexión.
 // Los datos siempre se piden a Google (nunca se guardan aquí).
 // Cambia VERSION cada vez que subas archivos nuevos de admin/ (así los celulares descartan lo viejo).
-var VERSION = "20261214b";
+var VERSION = "20261214c";
 var CACHE = "llr-admin-" + VERSION;
 var ARCHIVOS = ["./", "./index.html", "./admin.css", "./admin.js", "./manifest.webmanifest", "./icono-192.png", "../assets/icono.svg", "../js/config.js"];
 self.addEventListener("install", function (e) {

@@ -159,3 +159,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--turquesa
 .tabla-clases th,.tabla-clases td{text-align:left;padding:5px 4px;border-bottom:1px solid #eef1f4}
 .tabla-clases th{color:var(--gris);font-weight:700}
 .edit-prof .tarjeta{margin-top:10px}
+
+/* Marcación docente */
+.segmento.seg4{grid-template-columns:repeat(4,1fr)}
+.segmento.seg4 button{font-size:.74rem;padding:9px 2px}
+.qr-docente p{font-size:.82rem;color:var(--gris);margin:.3em 0 .6em}
+.qr-img{display:block;width:220px;max-width:100%;margin:12px auto;border:1px solid var(--borde);border-radius:12px}
+.qr-nota{display:block;color:var(--gris);font-size:.75rem;margin-top:6px}
+.hora-cierre{flex:1 1 110px;padding:8px;border:1px solid var(--borde);border-radius:10px;font:inherit}
+.enlace-txt{width:100%;box-sizing:border-box;font-size:.78rem;margin:6px 0}

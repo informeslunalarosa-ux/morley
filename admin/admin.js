@@ -123,6 +123,31 @@
           var q = pl[c.profesor]; if (!q) return; q.horas += c.horas; q.monto += c.monto; q.clases++; q.porCurso[c.curso] = (q.porCurso[c.curso] || 0) + c.horas; });
         return { ok: true, mes: mp, meses: ms, lista: Object.keys(pl).map(function (k) { var q = pl[k]; q.pagado = pp[k] || 0; q.monto = Math.round(q.monto * 100) / 100; q.saldo = Math.round((q.monto - q.pagado) * 100) / 100; return q; })
           .filter(function (q) { return q.clases || q.pagado || q.estado === "Activo"; }).sort(function (a, b) { return b.monto - a.monto; }) };
+      // Marcación docente (demostración): la clave del QR del local es "demo"
+      case "qrDocente":
+        var u = location.href.replace(/admin\/.*$/, "") + "#/docente?s=demo";
+        return { ok: true, url: u, img: "https://quickchart.io/qr?size=600&margin=2&text=" + encodeURIComponent(u) };
+      case "enlaceProfesor":
+        var pq = (x.profes || []).filter(function (p) { return p.codigo === d.profesor; })[0];
+        if (!pq) return { ok: false, error: "Ese profesor no existe." };
+        if (!pq.token || d.nueva) { pq.token = Math.random().toString(36).slice(2, 12); guardar(x); }
+        return { ok: true, url: location.href.replace(/admin\/.*$/, "") + "#/docente?p=" + pq.codigo + "&t=" + pq.token, nombre: pq.nombre, celular: pq.celular };
+      case "marcaciones":
+        var fm = d.fecha || hoy();
+        return { ok: true, lista: (x.marcas || []).map(function (m, i) { return Object.assign({ fila: i }, m); }).filter(function (m) { return m.fecha === fm || m.estado !== "Cerrada"; }).reverse() };
+      case "cerrarMarca":
+        var mk = (x.marcas || [])[d.fila];
+        if (!mk || mk.profesor !== d.profesor || mk.estado === "Cerrada") return { ok: false, error: "Esa marcación ya no está abierta." };
+        var am = function (h) { var q = String(h).split(":"); return +q[0] * 60 + (+q[1] || 0); };
+        if (am(d.salida) <= am(mk.entrada)) return { ok: false, error: "La salida debe ser después de la entrada (" + mk.entrada + ")." };
+        var us = [0, 0]; (x.marcas || []).forEach(function (o) { if (o !== mk && o.profesor === mk.profesor && o.fecha === mk.fecha && o.estado === "Cerrada" && mk.ciclo !== "Ciclo Universitario") { us[0] += o.manana; us[1] += o.tarde; } });
+        var rr = { manana: 0, tarde: 0 }, e0 = am(mk.entrada), s0 = am(d.salida);
+        if (mk.ciclo === "Ciclo Universitario") rr.tarde = s0 - e0;
+        else [[470, 780, 280], [900, 1065, 150]].forEach(function (t, i) { rr[i ? "tarde" : "manana"] = Math.min(Math.max(0, Math.min(s0, t[1]) - Math.max(e0, t[0])), Math.max(0, t[2] - us[i])); });
+        var hh = Math.round((rr.manana + rr.tarde) / 60 * 100) / 100, pr = (x.profes || []).filter(function (p) { return p.codigo === mk.profesor; })[0];
+        Object.assign(mk, { salida: d.salida, manana: rr.manana, tarde: rr.tarde, horas: hh, estado: "Cerrada", nota: "Cerrada por secretaría" });
+        if (hh > 0 && pr) { x.clases = x.clases || []; x.clases.push({ fecha: mk.fecha, profesor: pr.codigo, nombre: pr.nombre, ciclo: mk.ciclo, curso: mk.curso, horas: hh, tarifa: pr.tarifa, monto: Math.round(hh * pr.tarifa * 100) / 100 }); }
+        guardar(x); return { ok: true, mensaje: "Marcación cerrada: " + hh + " h." };
       case "pagoProfesor":
         if (!(+d.monto > 0)) return { ok: false, error: "El monto no es válido." };
         x.pagosProf = x.pagosProf || []; x.pagosProf.push({ fecha: hoy(), profesor: d.profesor, mes: d.mes, monto: Math.round(+d.monto * 100) / 100, metodo: d.metodo }); guardar(x);
@@ -525,15 +550,59 @@
   // ---------- Profesores: registrar clases, planilla del mes y lista de profesores ----------
   var subProf = "clase";
   vistas.profesores = function () {
-    app.innerHTML = '<h2>🏫 Profesores</h2><div class="segmento">' +
-      [["clase", "Registrar clase"], ["planilla", "Planilla"], ["lista", "Profesores"]].map(function (s) {
+    app.innerHTML = '<h2>🏫 Profesores</h2><div class="segmento seg4">' +
+      [["clase", "Registrar clase"], ["marcas", "Marcaciones"], ["planilla", "Planilla"], ["lista", "Profesores"]].map(function (s) {
         return '<button type="button" data-s="' + s[0] + '"' + (s[0] === subProf ? ' class="activo"' : "") + ">" + s[1] + "</button>";
       }).join("") + '</div><div id="prof"><p class="vacio">Cargando…</p></div>';
     Array.prototype.forEach.call(app.querySelectorAll(".segmento button"), function (b) {
       b.addEventListener("click", function () { subProf = b.getAttribute("data-s"); vistas.profesores(); });
     });
-    ({ clase: profClase, planilla: profPlanilla, lista: profLista })[subProf]();
+    ({ clase: profClase, marcas: profMarcas, planilla: profPlanilla, lista: profLista })[subProf]();
   };
+
+  // Marcaciones con QR: el QR de la academia, lo marcado en el día y cerrar a mano las que quedaron abiertas
+  function profMarcas(fecha) {
+    fecha = fecha || hoy();
+    $("#prof").innerHTML = '<div class="tarjeta qr-docente"><b>📷 QR de la academia</b><p>Imprímelo y pégalo en la entrada. Los profesores lo escanean con su celular para marcar entrada y salida.</p>' +
+      '<button class="btn btn-azul" type="button" id="b-qr">Ver / imprimir QR</button><div id="qr-caja"></div></div>' +
+      '<div class="metas-cab"><h3>Marcaciones</h3><input id="m-fecha" type="date" value="' + esc(fecha) + '" aria-label="Fecha"></div><div id="marcas"><p class="vacio">Cargando…</p></div>';
+    $("#m-fecha").addEventListener("change", function () { profMarcas(this.value); });
+    $("#b-qr").addEventListener("click", function () { mostrarQr(false); });
+    api("marcaciones", { fecha: fecha }).then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      $("#marcas").innerHTML = r.lista.length ? r.lista.map(function (m) {
+        var abierta = m.estado === "Abierta" || m.estado === "Sin salida";
+        return '<div class="persona"><div class="cab"><div><b>' + esc(m.nombre) + "</b><small>" + esc(m.curso) + " · " + esc(m.ciclo) + (m.fecha !== fecha ? " · " + esc(bonita(m.fecha)) : "") + "</small>" +
+          "<small>Entrada <b>" + esc(m.entrada) + "</b> · Salida <b>" + esc(m.salida || "—") + "</b>" + (m.estado === "Cerrada" ? " · <b>" + esc(m.horas) + " h</b> pagadas" : "") + "</small>" +
+          (m.nota ? '<small class="txt-alerta">' + esc(m.nota) + "</small>" : "") + '</div><span class="estado ' + (m.estado === "Cerrada" ? "Activo" : m.estado === "Abierta" ? "Pendiente" : "Deuda") + '">' + esc(m.estado) + "</span></div>" +
+          (abierta ? '<div class="acciones"><input class="hora-cierre" type="time" aria-label="Hora de salida"><button class="btn-pagar-prof cerrar-marca" type="button" data-fila="' + m.fila + '" data-prof="' + esc(m.profesor) + '">Cerrar con esta hora</button></div>' : "") + "</div>";
+      }).join("") : '<p class="vacio">No hay marcaciones este día.</p>';
+      Array.prototype.forEach.call(app.querySelectorAll(".cerrar-marca"), function (b) {
+        b.addEventListener("click", function () {
+          var h = b.parentNode.querySelector(".hora-cierre").value;
+          if (!h) return alert("Escribe la hora de salida.");
+          api("cerrarMarca", { fila: b.getAttribute("data-fila"), profesor: b.getAttribute("data-prof"), salida: h, quien: localStorage.getItem("llr_admin_quien") || "" })
+            .then(function (x) { alert(x.ok ? x.mensaje : x.error); profMarcas(fecha); });
+        });
+      });
+    }).catch(function (e) { $("#marcas").innerHTML = msg("error", e.message || "Sin conexión."); });
+  }
+  function mostrarQr(nueva) {
+    $("#qr-caja").innerHTML = '<p class="vacio">Generando…</p>';
+    api("qrDocente", { nueva: nueva }).then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      $("#qr-caja").innerHTML = '<img class="qr-img" src="' + esc(r.img) + '" alt="QR de marcación docente">' +
+        '<div class="acciones"><button class="btn-pagar-prof" type="button" id="b-imprimir">🖨 Imprimir</button><button class="reset" type="button" id="b-nuevo-qr">Cambiar QR</button></div>' +
+        '<small class="qr-nota">Si cambias el QR, el anterior deja de funcionar y tendrás que imprimir el nuevo.</small>';
+      $("#b-imprimir").addEventListener("click", function () {
+        var w = window.open("", "_blank");
+        w.document.write('<html><head><title>QR docentes</title></head><body style="font-family:Arial;text-align:center;padding:30px"><h1 style="color:#0E2A47">Centro Educativo Luna La Rosa</h1>' +
+          '<h2>Marcación de profesores</h2><img src="' + r.img + '" style="width:80%;max-width:520px"><p style="font-size:20px">Escanea con la cámara de tu celular para marcar <b>entrada</b> y <b>salida</b>.</p></body></html>');
+        w.document.close(); setTimeout(function () { w.print(); }, 500);
+      });
+      $("#b-nuevo-qr").addEventListener("click", function () { if (confirm("¿Cambiar el QR? El que está impreso dejará de funcionar.")) mostrarQr(true); });
+    }).catch(function (e) { $("#qr-caja").innerHTML = msg("error", e.message || "Sin conexión."); });
+  }
   function opcionesProf(lista, sel) {
     return lista.filter(function (p) { return p.estado === "Activo"; }).map(function (p) {
       return '<option value="' + esc(p.codigo) + '"' + (p.codigo === sel ? " selected" : "") + ">" + esc(p.nombre) + " · " + soles(p.tarifa) + "/h</option>";
@@ -668,7 +737,8 @@
       $("#prof").innerHTML = form() + "<h3>Profesores registrados</h3>" + (r.lista.length ? r.lista.map(function (p) {
         return '<div class="persona"><div class="cab"><div><b>' + esc(p.nombre) + "</b><small>" + esc(p.codigo) + " · " + soles(p.tarifa) + " por hora" + (p.celular ? " · " + esc(p.celular) : "") + "</small>" +
           (p.cursos ? "<small>" + esc(p.cursos) + "</small>" : "") + '</div><span class="estado ' + (p.estado === "Activo" ? "Activo" : "Retirado") + '">' + esc(p.estado) + "</span></div>" +
-          '<div class="acciones"><button class="reset editar-prof" type="button" data-cod="' + esc(p.codigo) + '">Editar</button></div><div class="edit-prof"></div></div>';
+          '<div class="acciones"><button class="reset editar-prof" type="button" data-cod="' + esc(p.codigo) + '">Editar</button>' +
+          '<button class="btn-pagar-prof enlace-prof" type="button" data-cod="' + esc(p.codigo) + '">📱 Enviar enlace de marcación</button></div><div class="edit-prof"></div></div>';
       }).join("") : '<p class="vacio">Todavía no hay profesores.</p>');
       var porCod = {}; r.lista.forEach(function (p) { porCod[p.codigo] = p; });
       var activar = function (f) {
@@ -690,6 +760,27 @@
           var caja = b.closest(".persona").querySelector(".edit-prof");
           if (caja.innerHTML) { caja.innerHTML = ""; return; }
           caja.innerHTML = form(porCod[b.getAttribute("data-cod")]); activar(caja.querySelector("form"));
+        });
+      });
+      // Enlace personal de marcación: el profesor lo abre una vez en su celular (WhatsApp o copiar)
+      Array.prototype.forEach.call(app.querySelectorAll(".enlace-prof"), function (b) {
+        b.addEventListener("click", function () {
+          var caja = b.closest(".persona").querySelector(".edit-prof");
+          caja.innerHTML = '<p class="vacio">Preparando enlace…</p>';
+          var pintarEnlace = function (nueva) {
+            api("enlaceProfesor", { profesor: b.getAttribute("data-cod"), nueva: nueva }).then(function (x) {
+              if (!x.ok) throw new Error(x.error);
+              var texto = "Hola " + x.nombre.split(" ")[0] + ", este es tu enlace de marcación de Luna La Rosa. Ábrelo UNA vez en tu celular: " + x.url +
+                " . Luego, al llegar y al salir de cada clase, escanea el QR de la academia con la cámara.";
+              caja.innerHTML = '<div class="form-pago"><small>Enlace personal (no lo compartas con otros):</small><input class="enlace-txt" readonly value="' + esc(x.url) + '">' +
+                '<div class="acciones">' + (x.celular ? '<a class="wa" target="_blank" rel="noopener" href="https://wa.me/51' + esc(String(x.celular).replace(/\D/g, "")) + "?text=" + encodeURIComponent(texto) + '">Enviar por WhatsApp</a>' : "") +
+                '<button class="reset copiar-enlace" type="button">Copiar</button><button class="reset nuevo-enlace" type="button">Cambiar enlace</button></div>' +
+                (x.celular ? "" : '<small class="txt-alerta">Este profesor no tiene celular registrado: copia el enlace y envíaselo.</small>') + "</div>";
+              caja.querySelector(".copiar-enlace").addEventListener("click", function () { var i = caja.querySelector(".enlace-txt"); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand("copy"); } this.textContent = "Copiado ✔"; });
+              caja.querySelector(".nuevo-enlace").addEventListener("click", function () { if (confirm("¿Cambiar el enlace? El anterior dejará de funcionar en el celular del profesor.")) pintarEnlace(true); });
+            }).catch(function (e) { caja.innerHTML = msg("error", e.message || "Sin conexión."); });
+          };
+          pintarEnlace(false);
         });
       });
     }).catch(function (e) { $("#prof").innerHTML = msg("error", e.message || "Sin conexión."); });
