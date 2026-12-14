@@ -1,4 +1,4 @@
-/* =============================================================
+﻿/* =============================================================
    Luna La Rosa — App de administrativos (instalable en el celular)
    Pestañas: Inicio · Escáner · Inscritos · Notas · Compras
    Usa el mismo Apps Script que la web (acción "admin") y entra con el PIN de administrativos.
@@ -88,6 +88,20 @@
         if (!b) return { ok: false, error: "No existe ese código en este celular." };
         x.notas.push({ codigo: d.codigo, fecha: d.fecha, evaluacion: d.evaluacion, curso: d.curso, nota: d.nota }); guardar(x);
         return { ok: true, mensaje: "Nota guardada para " + b.nombres + " " + b.apellidos + "." };
+      case "salon":
+        var gr = function (c) { return c === "Ciclo Escolar" || c === "Ciclo Universitario" ? c : "Preuniversitario"; };
+        var prev = {}; (x.notas || []).forEach(function (n) { if (n.evaluacion === d.evaluacion && n.fecha === d.fecha) prev[n.codigo] = n.nota; });
+        return { ok: true, lista: (x.alumnos || []).filter(function (a) { var e = a.estado || "Activo"; return (e === "Activo" || e === "Deuda") && gr(a.ciclo || C.CICLO) === d.grupo; })
+          .map(function (a) { return { codigo: a.codigo, nombre: a.apellidos + ", " + a.nombres, nota: prev.hasOwnProperty(a.codigo) ? prev[a.codigo] : "" }; })
+          .sort(function (p, q) { return p.nombre.localeCompare(q.nombre, "es"); }) };
+      case "notasLote":
+        x.notas = x.notas || []; var corr = 0;
+        (d.notas || []).forEach(function (n) {
+          var ya = x.notas.filter(function (z) { return z.codigo === n.codigo && z.evaluacion === d.evaluacion && z.fecha === d.fecha; })[0];
+          if (ya) { ya.nota = n.nota; ya.sobre = d.sobre; ya.curso = d.curso; corr++; }
+          else x.notas.push({ codigo: n.codigo, fecha: d.fecha, evaluacion: d.evaluacion, curso: d.curso, nota: n.nota, sobre: d.sobre });
+        });
+        guardar(x); return { ok: true, mensaje: (d.notas || []).length + " notas guardadas" + (corr ? " (" + corr + " corregidas)" : "") + " · " + d.evaluacion + " · sobre " + d.sobre + "." };
       case "asistencia":
         var c = (x.alumnos || []).filter(function (z) { return z.codigo === d.codigo; })[0];
         if (!c) return { ok: false, error: "El código no existe." };
@@ -119,6 +133,22 @@
         }
         u.acceso = ex.codigo; u.estado = "Pagó"; guardar(x);
         return { ok: true, codigo: ex.codigo, mensaje: "Acceso creado: código " + ex.codigo + ", contraseña = su DNI. (En demostración no se envía el correo.)" };
+      case "metas":
+        // Demostración: los mismos números iniciales que la hoja «Metas» del sistema real
+        var M = x.metas || [["2027-01", "Preuniversitario", 12310, 220], ["2027-01", "Ciclo Escolar", 4500, 210], ["2027-01", "Ciclo Universitario", 1200, 200], ["2027-02", "Preuniversitario", 12120, 230]];
+        var grupo = function (c) { return c === "Ciclo Escolar" || c === "Ciclo Universitario" ? c : "Preuniversitario"; };
+        var meses = M.map(function (m) { return m[0]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
+        var mesSel = meses.indexOf(d.mes) >= 0 ? d.mes : (meses.filter(function (v) { return v >= mes; })[0] || meses[meses.length - 1]);
+        var cnt = {}, cic = {};
+        (x.alumnos || []).forEach(function (a) { var g = grupo(a.ciclo || C.CICLO); cic[a.codigo] = g; var c = cnt[g] = cnt[g] || { activos: 0, pendientes: 0 };
+          if ((a.estado || "Activo") === "Activo" || a.estado === "Deuda") c.activos++; else if (a.estado === "Pendiente de pago") c.pendientes++; });
+        // Cada pago cuenta para el mes que cubre (el anterior a su vencimiento), igual que en Codigo.gs
+        var cubre = function (p) { var v = String(p.vence || "").match(/^(\d{4})-(\d{2})/); if (!v) return String(p.fecha).slice(0, 7); var y = +v[1], m = +v[2] - 1; if (!m) { m = 12; y--; } return y + "-" + ("0" + m).slice(-2); };
+        var cob = {}; (x.pagos || []).forEach(function (p) { if (cubre(p) === mesSel && cic[p.codigo]) cob[cic[p.codigo]] = (cob[cic[p.codigo]] || 0) + Number(p.monto); });
+        return { ok: true, meses: meses, mes: mesSel, lista: M.filter(function (m) { return m[0] === mesSel; }).map(function (m) {
+          var c = cnt[m[1]] || { activos: 0, pendientes: 0 }, meta = Math.ceil(m[2] / m[3]);
+          return { grupo: m[1], costo: m[2], pension: m[3], meta: meta, activos: c.activos, pendientes: c.pendientes, faltan: Math.max(0, meta - c.activos), ingresoEstimado: c.activos * m[3], cobrado: cob[m[1]] || 0 };
+        }) };
       case "material":
         if (!d.titulo) return { ok: false, error: "Escribe el título." };
         if (!/^https?:\/\/\S+$/i.test(d.enlace || "")) return { ok: false, error: "El enlace debe empezar con https://" };
@@ -159,7 +189,8 @@
   vistas.inicio = function () {
     app.innerHTML = "<h2>Resumen de hoy</h2><div id='kpis'><p class='vacio'>Cargando…</p></div>" +
       '<div class="accesos"><a href="#escaner"><span>📷</span>Registrar asistencia</a><a href="#compras"><span>🧾</span>Registrar compra</a>' +
-      '<a href="#inscritos"><span>👥</span>Ver inscritos</a><a href="#notas"><span>📝</span>Subir notas</a></div>';
+      '<a href="#inscritos"><span>👥</span>Ver inscritos</a><a href="#notas"><span>📝</span>Subir notas</a>' +
+      '<a href="#metas"><span>🎯</span>Metas de alumnos</a><a href="#dinero"><span>💰</span>Metas de dinero</a></div>';
     api("resumen").then(function (r) {
       if (!r.ok) throw new Error(r.error);
       $("#kpis").innerHTML = '<div class="kpis">' +
@@ -171,6 +202,76 @@
         '<div class="kpi' + (r.univNuevos + r.ceroNuevos ? " alerta" : "") + '"><b>' + (r.univNuevos + r.ceroNuevos) + "</b><span>inscripciones por contactar</span></div>" +
         '<div class="kpi" style="grid-column:1/-1"><b>' + soles(r.comprasMes) + "</b><span>gastado en compras este mes</span></div></div>";
     }).catch(function (e) { $("#kpis").innerHTML = msg("error", e.message || "Sin conexión."); });
+  };
+
+  // ---------- Metas del presupuesto (hoja «Metas») ----------
+  var MESES_N = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  function nombreMes(m) { var p = String(m).split("-"); return p.length === 2 ? MESES_N[+p[1] - 1] + " " + p[0] : m; }
+  // Carga las metas del mes y las pinta con la función de cada pestaña (alumnos o dinero)
+  function cargarMetas(titulo, pintar, mes) {
+    app.innerHTML = '<div class="metas-cab"><h2 id="t-metas">' + titulo + '</h2><span id="sel-mes"></span></div><div id="metas" class="metas"><p class="vacio">Cargando…</p></div>';
+    api("metas", { mes: mes || "" }).then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      if (!r.lista.length) { $("#metas").innerHTML = '<p class="vacio">Escribe el costo y la pensión de cada ciclo en la hoja «Metas» de Google Sheets.</p>'; return; }
+      $("#t-metas").textContent = titulo + " · " + nombreMes(r.mes);
+      if (r.meses.length > 1) {
+        $("#sel-mes").innerHTML = '<select id="mes-meta" aria-label="Mes">' + r.meses.map(function (m) { return '<option value="' + esc(m) + '"' + (m === r.mes ? " selected" : "") + ">" + esc(nombreMes(m)) + "</option>"; }).join("") + "</select>";
+        $("#mes-meta").addEventListener("change", function () { cargarMetas(titulo, pintar, this.value); });
+      }
+      $("#metas").innerHTML = pintar(r);
+    }).catch(function (e) { $("#metas").innerHTML = msg("error", e.message || "Sin conexión."); });
+  }
+  // Barra horizontal: segmentos [{clase, valor, texto}] y una marca de meta; escala = el mayor entre la meta y la suma
+  function barra(segmentos, meta, etiqueta) {
+    var suma = segmentos.reduce(function (t, s) { return t + s.valor; }, 0), escala = Math.max(meta, suma) || 1;
+    return '<div class="meta-barra" role="img" aria-label="' + esc(etiqueta) + '">' + segmentos.filter(function (s) { return s.valor > 0; }).map(function (s) {
+      return '<span class="seg ' + s.clase + '" style="width:' + (s.valor / escala * 100) + '%" title="' + esc(s.texto) + '"></span>';
+    }).join("") + '<i class="marca-meta" style="left:' + (meta / escala * 100) + '%" title="Meta"></i></div>';
+  }
+
+  // Pestaña 🎯 Metas: alumnos que pagaron frente a los que hacen falta
+  vistas.metas = function (mes) {
+    cargarMetas("🎯 Metas de alumnos", function (r) {
+      var tA = 0, tM = 0;
+      return '<p class="metas-leyenda"><span class="ley pagado"></span>Pagaron <span class="ley porconf"></span>Pago por confirmar <span class="ley-meta">│</span> Meta</p>' +
+        r.lista.map(function (x) {
+          var ok = x.activos >= x.meta; tA += x.activos; tM += x.meta;
+          return '<div class="meta-ciclo' + (ok ? " cumplida" : "") + '"><div class="meta-fila"><b>' + esc(x.grupo) + '</b><span class="meta-num"><strong>' + x.activos + "</strong> de " + x.meta + " alumnos</span></div>" +
+            barra([{ clase: "pagado", valor: x.activos, texto: "Pagaron: " + x.activos }, { clase: "porconf", valor: x.pendientes, texto: "Por confirmar: " + x.pendientes }], x.meta,
+              x.grupo + ": " + x.activos + " de " + x.meta + " alumnos") +
+            '<div class="meta-estado">' + (ok ? '<span class="txt-ok">✔ Meta cumplida' + (x.activos > x.meta ? " · " + (x.activos - x.meta) + " sobre la meta" : "") + "</span>"
+              : '<span class="faltan">Faltan <b>' + x.faltan + "</b> alumno" + (x.faltan === 1 ? "" : "s") + "</span>" + (x.pendientes ? " <small>(" + x.pendientes + " por confirmar pago)</small>" : "")) + "</div>" +
+            '<small class="meta-det">Meta = costo ' + soles(x.costo) + " ÷ pensión " + soles(x.pension) + "</small></div>";
+        }).join("") +
+        '<div class="meta-total"><div class="meta-fila"><b>Todos los ciclos</b><span class="meta-num"><strong>' + tA + "</strong> de " + tM + " alumnos</span></div>" +
+        barra([{ clase: "pagado", valor: tA, texto: "Pagaron: " + tA }], tM, "Total: " + tA + " de " + tM + " alumnos") +
+        '<small class="meta-det">' + (tA >= tM ? "✔ Todas las metas suman lo necesario." : "Faltan " + (tM - tA) + " alumnos en total.") + "</small></div>";
+    }, mes);
+  };
+
+  // Soles sin céntimos para que las cifras grandes quepan en el celular
+  function soles0(n) { return "S/ " + Math.round(Number(n || 0)).toLocaleString("es-PE"); }
+  // Pestaña 💰 Dinero: lo cobrado frente al costo del mes (presupuesto)
+  vistas.dinero = function (mes) {
+    cargarMetas("💰 Metas de dinero", function (r) {
+      var t = { costo: 0, cobrado: 0, estimado: 0 };
+      return '<p class="metas-leyenda"><span class="ley cobrado"></span>Cobrado <span class="ley porconf"></span>Por cobrar a los activos <span class="ley-meta">│</span> Costo del mes</p>' +
+        r.lista.map(function (x) {
+          var porCobrar = Math.max(0, x.ingresoEstimado - x.cobrado), ok = x.cobrado >= x.costo;
+          t.costo += x.costo; t.cobrado += x.cobrado; t.estimado += Math.max(x.ingresoEstimado, x.cobrado);
+          return '<div class="meta-ciclo' + (ok ? " cumplida" : "") + '"><div class="meta-fila"><b>' + esc(x.grupo) + '</b><span class="meta-num"><strong>' + soles0(x.cobrado) + "</strong> de " + soles0(x.costo) + "</span></div>" +
+            barra([{ clase: "cobrado", valor: x.cobrado, texto: "Cobrado: " + soles0(x.cobrado) }, { clase: "porconf", valor: porCobrar, texto: "Por cobrar: " + soles0(porCobrar) }], x.costo,
+              x.grupo + ": cobrado " + soles0(x.cobrado) + " de " + soles0(x.costo)) +
+            '<div class="meta-estado">' + (ok ? '<span class="txt-ok">✔ Costo cubierto' + (x.cobrado > x.costo ? " · sobran " + soles0(x.cobrado - x.costo) : "") + "</span>"
+              : '<span class="faltan">Faltan <b>' + soles0(x.costo - x.cobrado) + "</b></span>") + "</div>" +
+            '<small class="meta-det">Si pagan todos los activos (' + x.activos + " × " + soles0(x.pension) + "): " + soles0(x.ingresoEstimado) +
+              (x.ingresoEstimado >= x.costo ? " → cubre el costo" : " → aún faltarían " + soles0(x.costo - x.ingresoEstimado)) + "</small></div>";
+        }).join("") +
+        '<div class="meta-total"><div class="meta-fila"><b>Todos los ciclos</b><span class="meta-num"><strong>' + soles0(t.cobrado) + "</strong> de " + soles0(t.costo) + "</span></div>" +
+        barra([{ clase: "cobrado", valor: t.cobrado, texto: "Cobrado: " + soles0(t.cobrado) }, { clase: "porconf", valor: Math.max(0, t.estimado - t.cobrado), texto: "Por cobrar: " + soles0(Math.max(0, t.estimado - t.cobrado)) }], t.costo, "Total cobrado " + soles0(t.cobrado) + " de " + soles0(t.costo)) +
+        '<small class="meta-det">' + (t.cobrado >= t.costo ? "✔ Lo cobrado cubre el costo del mes." : "Faltan " + soles0(t.costo - t.cobrado) + " por cobrar para cubrir el costo del mes.") + "</small></div>" +
+        '<p class="meta-nota">«Cobrado» suma los pagos registrados para ese mes (hoja Pagos): el primer pago cuenta para el mes de inicio y cada renovación para el mes que cubre.</p>';
+    }, mes);
   };
 
   // ---------- Escáner ----------
@@ -299,29 +400,88 @@
   // ---------- Notas ----------
   var CURSOS = ["General (simulacro)", "Aritmética", "Álgebra", "Geometría", "Trigonometría", "Razonamiento Matemático", "Física", "Química", "Biología",
     "Lenguaje", "Razonamiento Verbal", "Literatura", "Historia", "Geografía", "Economía", "Psicología y Filosofía", "Educación Cívica", "Inglés"];
+  // Notas de todo el salón de una vez: se elige la evaluación, se carga la lista y se escribe
+  // cuántas respondió bien cada alumno (1 punto por pregunta). Volver a guardar corrige, no duplica.
+  var GRUPOS = ["Preuniversitario", "Ciclo Escolar", "Ciclo Universitario"];
   vistas.notas = function () {
-    app.innerHTML = '<h2>Subir una nota</h2><form id="f-nota" class="tarjeta">' +
-      '<label for="n-cod">Código del alumno</label><input id="n-cod" inputmode="numeric" maxlength="10" placeholder="2027010000">' +
+    var g0 = localStorage.getItem("llr_admin_grupo") || "Preuniversitario", n0 = localStorage.getItem("llr_admin_preg") || "60";
+    app.innerHTML = '<h2>📝 Notas del salón</h2><form id="f-ev" class="tarjeta">' +
+      '<label for="n-eval">Evaluación</label><input id="n-eval" maxlength="60" placeholder="Ej.: Simulacro 1" value="' + esc(localStorage.getItem("llr_admin_eval") || "") + '">' +
       '<div class="fila2"><div><label for="n-fecha">Fecha</label><input id="n-fecha" type="date" value="' + hoy() + '"></div>' +
-      '<div><label for="n-nota">Nota (0 a 20)</label><input id="n-nota" type="number" min="0" max="20" step="0.5" inputmode="decimal"></div></div>' +
-      '<label for="n-eval">Evaluación</label><input id="n-eval" placeholder="Simulacro 1" value="' + esc(localStorage.getItem("llr_admin_eval") || "") + '">' +
-      '<label for="n-curso">Curso</label><select id="n-curso">' + CURSOS.map(function (c) { return "<option>" + c + "</option>"; }).join("") + "</select>" +
-      '<div id="m-nota"></div><button class="btn btn-naranja mt" type="submit">Guardar nota</button></form>' +
-      '<p style="color:var(--gris);font-size:.85rem">Consejo: la evaluación se recuerda, así puedes subir las notas de todo el salón seguidas.</p>';
-    $("#f-nota").addEventListener("submit", function (e) {
+      '<div><label for="n-preg">N.° de preguntas</label><input id="n-preg" type="number" min="1" max="500" inputmode="numeric" value="' + esc(n0) + '"></div></div>' +
+      '<div class="fila2"><div><label for="n-grupo">Ciclo</label><select id="n-grupo">' + GRUPOS.map(function (g) { return "<option" + (g === g0 ? " selected" : "") + ">" + g + "</option>"; }).join("") + "</select></div>" +
+      '<div><label for="n-curso">Curso</label><select id="n-curso">' + CURSOS.map(function (c) { return "<option>" + c + "</option>"; }).join("") + "</select></div></div>" +
+      '<p class="ayuda-notas">1 punto por pregunta correcta: el puntaje va de 0 al número de preguntas.</p>' +
+      '<button class="btn btn-naranja mt" type="submit">Cargar lista de alumnos</button></form><div id="salon"></div>';
+    $("#f-ev").addEventListener("submit", function (e) {
       e.preventDefault();
-      var d = { codigo: $("#n-cod").value.trim(), fecha: $("#n-fecha").value, nota: $("#n-nota").value, evaluacion: $("#n-eval").value.trim(), curso: $("#n-curso").value }, m = $("#m-nota");
-      if (!/^\d{10}$/.test(d.codigo)) return (m.innerHTML = msg("error", "El código tiene 10 dígitos."));
-      if (d.nota === "" || +d.nota < 0 || +d.nota > 20) return (m.innerHTML = msg("error", "La nota va de 0 a 20."));
-      if (!d.evaluacion) return (m.innerHTML = msg("error", "Escribe el nombre de la evaluación."));
-      localStorage.setItem("llr_admin_eval", d.evaluacion);
-      m.innerHTML = msg("ok", "Guardando…");
-      api("nota", d).then(function (r) {
-        m.innerHTML = msg(r.ok ? "ok" : "error", r.ok ? r.mensaje : r.error);
-        if (r.ok) { $("#n-cod").value = ""; $("#n-nota").value = ""; $("#n-cod").focus(); }
-      }).catch(function (x) { m.innerHTML = msg("error", x.message || "Sin conexión."); });
+      var ev = { evaluacion: $("#n-eval").value.trim(), fecha: $("#n-fecha").value, sobre: Math.round(+$("#n-preg").value), grupo: $("#n-grupo").value, curso: $("#n-curso").value };
+      if (!ev.evaluacion) return ($("#salon").innerHTML = msg("error", "Escribe el nombre de la evaluación."));
+      if (!(ev.sobre >= 1)) return ($("#salon").innerHTML = msg("error", "Escribe el número de preguntas."));
+      localStorage.setItem("llr_admin_eval", ev.evaluacion); localStorage.setItem("llr_admin_grupo", ev.grupo); localStorage.setItem("llr_admin_preg", String(ev.sobre));
+      $("#salon").innerHTML = '<p class="vacio">Cargando alumnos…</p>';
+      api("salon", ev).then(function (r) {
+        if (!r.ok) throw new Error(r.error);
+        pintarSalon(ev, r.lista);
+      }).catch(function (x) { $("#salon").innerHTML = msg("error", x.message || "Sin conexión."); });
     });
   };
+  function pintarSalon(ev, lista) {
+    if (!lista.length) { $("#salon").innerHTML = '<p class="vacio">No hay alumnos activos en ' + esc(ev.grupo) + ".</p>"; return; }
+    $("#salon").innerHTML = '<div class="salon-cab"><b>' + esc(ev.evaluacion) + "</b> · " + esc(bonita(ev.fecha)) + " · sobre " + ev.sobre + "</div>" +
+      '<input id="n-buscar" type="search" placeholder="Buscar alumno por nombre o código">' +
+      '<details class="pegar"><summary>📋 Pegar desde Excel</summary><p>Copia dos columnas de Excel (código y puntaje) y pégalas aquí:</p>' +
+      '<textarea id="n-pegar" rows="4" placeholder="2027011234	45&#10;2027015678	38"></textarea><button type="button" class="btn btn-azul" id="b-pegar">Llenar la lista</button><div id="m-pegar"></div></details>' +
+      '<div class="salon">' + lista.map(function (a, i) {
+        return '<label class="alumno-nota' + (a.nota !== "" ? " lleno" : "") + '" data-q="' + esc((a.nombre + " " + a.codigo).toLowerCase()) + '"><span><b>' + esc(a.nombre) + "</b><small>" + esc(a.codigo) + "</small></span>" +
+          '<input class="inp-nota" type="number" min="0" max="' + ev.sobre + '" step="1" inputmode="numeric" enterkeyhint="next" data-cod="' + esc(a.codigo) + '" data-i="' + i + '" value="' + esc(a.nota) + '" aria-label="Puntaje de ' + esc(a.nombre) + '"><em>/ ' + ev.sobre + "</em></label>";
+      }).join("") + "</div>" +
+      '<div class="barra-guardar"><span id="n-cuenta"></span><button class="btn btn-naranja" type="button" id="b-guardar">Guardar notas</button></div><div id="m-notas"></div>';
+    var inputs = Array.prototype.slice.call(app.querySelectorAll(".inp-nota"));
+    var contar = function () {
+      var llenos = inputs.filter(function (x) { return x.value !== ""; }), malos = llenos.filter(function (x) { return !(+x.value >= 0 && +x.value <= ev.sobre && Math.round(+x.value) === +x.value); });
+      inputs.forEach(function (x) { x.closest(".alumno-nota").classList.toggle("lleno", x.value !== ""); x.closest(".alumno-nota").classList.toggle("malo", malos.indexOf(x) >= 0); });
+      var prom = llenos.length ? llenos.reduce(function (t, x) { return t + +x.value; }, 0) / llenos.length : 0;
+      $("#n-cuenta").innerHTML = "<b>" + llenos.length + "</b> de " + inputs.length + (llenos.length ? " · promedio " + (Math.round(prom * 10) / 10) + " / " + ev.sobre : "") + (malos.length ? ' · <span class="txt-error">' + malos.length + " fuera de rango</span>" : "");
+      return { llenos: llenos, malos: malos };
+    };
+    inputs.forEach(function (x, i) {
+      x.addEventListener("input", contar);
+      // Enter pasa al siguiente alumno visible
+      x.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return; e.preventDefault();
+        for (var k = i + 1; k < inputs.length; k++) if (!inputs[k].closest(".alumno-nota").hidden) { inputs[k].focus(); inputs[k].select(); return; }
+        $("#b-guardar").focus();
+      });
+    });
+    $("#n-buscar").addEventListener("input", function () {
+      var q = this.value.trim().toLowerCase();
+      Array.prototype.forEach.call(app.querySelectorAll(".alumno-nota"), function (l) { l.hidden = !!q && l.getAttribute("data-q").indexOf(q) < 0; });
+    });
+    $("#b-pegar").addEventListener("click", function () {
+      var porCod = {}, desconocidos = [], llenados = 0;
+      inputs.forEach(function (x) { porCod[x.getAttribute("data-cod")] = x; });
+      $("#n-pegar").value.split(/\r?\n/).forEach(function (linea) {
+        var p = linea.trim().split(/[\t;, ]+/); if (p.length < 2) return;
+        var inp = porCod[p[0]]; if (!inp) { desconocidos.push(p[0]); return; }
+        inp.value = p[1].replace(",", "."); llenados++;
+      });
+      contar();
+      $("#m-pegar").innerHTML = msg(desconocidos.length ? "error" : "ok", llenados + " puntajes llenados." + (desconocidos.length ? " No están en esta lista: " + desconocidos.slice(0, 6).join(", ") + (desconocidos.length > 6 ? "…" : "") : ""));
+    });
+    $("#b-guardar").addEventListener("click", function () {
+      var c = contar(), m = $("#m-notas");
+      if (c.malos.length) return (m.innerHTML = msg("error", "Hay puntajes fuera de 0 a " + ev.sobre + " (marcados en rojo)."));
+      if (!c.llenos.length) return (m.innerHTML = msg("error", "Escribe al menos un puntaje."));
+      if (c.llenos.length < inputs.length && !confirm("Faltan " + (inputs.length - c.llenos.length) + " alumnos sin puntaje. ¿Guardar los que están?")) return;
+      var b = this; b.disabled = true; m.innerHTML = msg("ok", "Guardando…");
+      api("notasLote", { evaluacion: ev.evaluacion, fecha: ev.fecha, curso: ev.curso, sobre: ev.sobre,
+        notas: c.llenos.map(function (x) { return { codigo: x.getAttribute("data-cod"), nota: +x.value }; }) }).then(function (r) {
+        b.disabled = false; m.innerHTML = msg(r.ok ? "ok" : "error", r.ok ? "✔ " + r.mensaje + " Los alumnos ya las ven en su Área." : r.error);
+      }).catch(function (x) { b.disabled = false; m.innerHTML = msg("error", x.message || "Sin conexión."); });
+    });
+    contar();
+  }
 
   // ---------- Compras ----------
   var CATEGORIAS = ["Materiales y útiles", "Impresiones y copias", "Limpieza", "Servicios (luz, agua, internet)", "Alquiler", "Publicidad", "Mantenimiento", "Equipos", "Pago a personal", "Otros"];
@@ -450,7 +610,7 @@
     detenerLector();
     if (!sesion()) return pintarLogin();
     var t = location.hash.replace("#", "") || "inicio"; if (!vistas[t]) t = "inicio";
-    Array.prototype.forEach.call(document.querySelectorAll(".tabs a"), function (a) { a.classList.toggle("activo", a.getAttribute("data-t") === t); });
+    Array.prototype.forEach.call(document.querySelectorAll(".tabs a"), function (a) { a.classList.toggle("activo", a.getAttribute("data-t") === t); if (a.getAttribute("data-t") === t && a.scrollIntoView) a.scrollIntoView({ inline: "center", block: "nearest" }); });
     vistas[t](); window.scrollTo(0, 0);
   }
   function arrancar() { $("#tabs").hidden = false; $("#salir").hidden = false; enrutar(); }
