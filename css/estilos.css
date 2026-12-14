@@ -550,3 +550,28 @@ label.sim-opcion input:focus-visible + .sim-letra{outline:2px solid var(--turque
 .mat-ic { font-size: 1.35rem; width: 32px; text-align: center; flex: none; }
 .mat-curso b { display: block; line-height: 1.25; }
 .mat-curso a small { color: var(--gris); font-size: .8rem; }
+
+/* Marcación docente (#/docente) */
+.docente{max-width:560px}
+.docente-cab{display:flex;justify-content:space-between;gap:12px;background:#fff;border:1px solid #e3e8ef;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.docente-cab small{display:block;color:var(--gris);font-size:.78rem}
+.docente-cab b{font-size:1.15rem;color:var(--azul,#0E2A47)}
+.docente-cab .reloj{text-align:right}
+.docente-cab .reloj b{font-size:1.6rem;color:var(--naranja,#F5821F)}
+.aviso-local{background:#fff4ea;border-left:4px solid var(--naranja,#F5821F)}
+.chips-curso{display:flex;flex-wrap:wrap;gap:8px}
+.chip-curso input{position:absolute;opacity:0}
+.chip-curso span{display:inline-block;padding:10px 16px;border:2px solid #cfd8e3;border-radius:999px;font-weight:700;cursor:pointer;background:#fff}
+.chip-curso input:checked + span{border-color:var(--naranja,#F5821F);background:#fff4ea;color:var(--azul,#0E2A47)}
+.chip-curso input:focus-visible + span{outline:3px solid #1BA39C}
+.btn-grande{width:100%;font-size:1.15rem;padding:16px;margin-top:8px}
+.clase-abierta{display:flex;gap:12px;align-items:center;background:#e8f6f5;border:1px solid #1BA39C;border-radius:14px;padding:14px 16px;margin-bottom:8px}
+.clase-abierta small{display:block;color:var(--gris);font-size:.8rem}
+.clase-abierta b{font-size:1.2rem}
+.punto-vivo{width:12px;height:12px;border-radius:50%;background:#1E8E5A;flex:none;box-shadow:0 0 0 4px rgba(30,142,90,.2)}
+.cambiar-curso{margin-top:12px;background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:10px 14px}
+.cambiar-curso summary{font-weight:700;cursor:pointer}
+.cambiar-curso .btn{width:100%;margin-top:6px}
+.d-ciclo,.d-nota{display:block;color:var(--gris);font-size:.75rem}
+.d-nota{color:#b35c00}
+.d-reglas{font-size:.8rem;color:var(--gris);margin-top:12px}
