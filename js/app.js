@@ -185,6 +185,39 @@
       this._guardar(db);
       return Promise.resolve({ ok: true });
     },
+    // Marcación docente (demostración: misma lógica que Codigo.gs; la clave del QR del local es "demo").
+    // Para probar horas, window.__horaDemo = "08:00" fija la hora.
+    docente: function (d) {
+      var db = this._leer(), hoy = fechaLocal(), hora = window.__horaDemo || horaLocal().slice(0, 5);
+      var p = (db.profes || []).filter(function (x) { return x.codigo === d.p && x.token && x.token === d.t; })[0];
+      if (!p) return Promise.resolve({ ok: false, sinEnlace: true, error: "Este celular no está registrado. Pide a secretaría tu enlace de profesor." });
+      var enLocal = d.s === "demo", op = d.op || "estado", aviso = "";
+      if (op !== "estado" && !enLocal) return Promise.resolve({ ok: false, error: "Escanea el QR de la academia para marcar." });
+      db.marcas = db.marcas || []; db.clases = db.clases || [];
+      db.marcas.forEach(function (m) { if (m.profesor === p.codigo && m.estado === "Abierta" && m.fecha < hoy) { m.estado = "Sin salida"; m.nota = "No marcó salida"; } });
+      var abierta = db.marcas.filter(function (m) { return m.profesor === p.codigo && m.estado === "Abierta"; })[0];
+      if (op === "salida" || op === "cambiar") {
+        if (!abierta) return Promise.resolve({ ok: false, error: "No tienes una entrada abierta." });
+        var usados = [0, 0];
+        db.marcas.forEach(function (x) { if (x !== abierta && x.profesor === p.codigo && x.fecha === abierta.fecha && x.estado === "Cerrada" && grupoCiclo(x.ciclo) !== CICLO_UNIV) { usados[0] += x.manana; usados[1] += x.tarde; } });
+        var r = minutosDocente(abierta.ciclo, abierta.entrada, hora, usados), horas = Math.round((r.manana + r.tarde) / 60 * 100) / 100, total = aMinutos(hora) - aMinutos(abierta.entrada);
+        Object.assign(abierta, { salida: hora, manana: r.manana, tarde: r.tarde, horas: horas, estado: "Cerrada",
+          nota: grupoCiclo(abierta.ciclo) !== CICLO_UNIV && total > r.manana + r.tarde ? "Se contaron " + (r.manana + r.tarde) + " de " + total + " min (horario o máximo del turno)." : "" });
+        if (horas > 0) db.clases.push({ fecha: abierta.fecha, profesor: p.codigo, nombre: p.nombre, ciclo: abierta.ciclo, curso: abierta.curso, horas: horas, tarifa: p.tarifa, monto: Math.round(horas * p.tarifa * 100) / 100 });
+        aviso = "Salida " + hora + " · " + abierta.curso + ": " + horas + " h." + (abierta.nota ? " " + abierta.nota : ""); abierta = null;
+      }
+      if (op === "entrada" || op === "cambiar") {
+        if (abierta) return Promise.resolve({ ok: false, error: "Ya tienes una entrada abierta (" + abierta.curso + " desde las " + abierta.entrada + "). Marca tu salida primero." });
+        if (!d.curso) return Promise.resolve({ ok: false, error: "Elige el curso que vas a dictar." });
+        db.marcas.push({ fecha: hoy, profesor: p.codigo, nombre: p.nombre, ciclo: d.ciclo, curso: d.curso, entrada: hora, salida: "", manana: 0, tarde: 0, horas: 0, estado: "Abierta", nota: "" });
+        aviso = (aviso ? aviso + " " : "") + "Entrada " + hora + " · " + d.curso + ".";
+      }
+      this._guardar(db);
+      var hoyM = db.marcas.filter(function (m) { return m.profesor === p.codigo && m.fecha === hoy; }), ab = hoyM.filter(function (m) { return m.estado === "Abierta"; })[0];
+      return Promise.resolve({ ok: true, mensaje: aviso, nombre: p.nombre, codigo: p.codigo, enLocal: enLocal, hora: hora, fecha: hoy,
+        cursos: String(p.cursos || "").split(/[,;]/).map(function (c) { return c.trim(); }).filter(Boolean),
+        abierta: ab ? { curso: ab.curso, ciclo: ab.ciclo, entrada: ab.entrada } : null, hoy: hoyM });
+    },
     asistencia: function (d) {
       var db = this._leer();
       var cod = d.codigo, tok = d.token;
@@ -422,6 +455,19 @@
   var CICLO_ESCOLAR = "Ciclo Escolar";   // este ciclo tiene su propio formulario de inscripción y su carnet muestra el grado
   var CICLO_UNIV = "Ciclo Universitario"; // solo acceso al Área de alumnos (materiales y notas), sin carnet ni asistencia
   // Grupos para materiales y ranking: Verano Intensivo y Regular forman «Preuniversitario» (igual que grupoDe en Codigo.gs)
+  // Horario docente (igual que TURNOS y minutosContados en Codigo.gs): solo para Preuniversitario y Escolar
+  var TURNOS_DOCENTE = [{ inicio: "07:50", fin: "13:00", maximo: 280 }, { inicio: "15:00", fin: "17:45", maximo: 150 }];
+  function aMinutos(h) { var p = String(h).split(":"); return (+p[0]) * 60 + (+p[1] || 0); }
+  function minutosDocente(ciclo, entrada, salida, usados) {
+    var e = aMinutos(entrada), s = aMinutos(salida), r = { manana: 0, tarde: 0 };
+    if (!(s > e)) return r;
+    if (grupoCiclo(ciclo) === CICLO_UNIV) { r.tarde = Math.min(s - e, 720); return r; }
+    TURNOS_DOCENTE.forEach(function (t, i) {
+      var dentro = Math.max(0, Math.min(s, aMinutos(t.fin)) - Math.max(e, aMinutos(t.inicio)));
+      r[i ? "tarde" : "manana"] = Math.min(dentro, Math.max(0, t.maximo - (usados ? usados[i] : 0)));
+    });
+    return r;
+  }
   function grupoCiclo(c) { return c === CICLO_ESCOLAR || c === CICLO_UNIV ? c : "Ciclo Preuniversitario"; }
   var PRECIO_CICLO = {}; PRECIO_CICLO[C.CICLO] = 220; PRECIO_CICLO["Ciclo Regular"] = 250; PRECIO_CICLO["Ciclo Escolar"] = 210;
   function montoMatricula(ciclo) { return PRECIO_CICLO[ciclo] + (C.MATRICULA_GRATIS ? 0 : (C.MATRICULA || 0)); }
@@ -1219,6 +1265,73 @@
       X.writeFile(libro, "asistencia-luna-la-rosa-" + (soloHoy ? hoy : "completo-al-" + hoy) + ".xlsx");
     }).catch(function () { alert("No se pudo preparar el Excel. Revisa tu conexión a internet e inténtalo otra vez."); });
   }
+  // ----- Marcación docente: el profesor escanea el QR de la academia con su celular -----
+  // Enlace personal (una sola vez): #/docente?p=P001&t=<clave>  → queda guardado en este celular.
+  // QR de la academia: #/docente?s=<clave del local>            → permite marcar entrada y salida.
+  var CLAVE_DOCENTE = "llr_docente", CLAVE_QR_LOCAL = "llr_qr_docente";
+  vistas["/docente"] = function () {
+    var q = {}; (location.hash.split("?")[1] || "").split("&").forEach(function (kv) { var p = kv.split("="); if (p[0]) q[p[0]] = decodeURIComponent(p[1] || ""); });
+    if (q.p && q.t) localStorage.setItem(CLAVE_DOCENTE, JSON.stringify({ p: q.p, t: q.t }));
+    if (q.s) sessionStorage.setItem(CLAVE_QR_LOCAL, JSON.stringify({ s: q.s, ts: Date.now() }));
+    if (q.p || q.t || q.s) history.replaceState(null, "", "#/docente");   // no dejar las claves en la barra de direcciones
+    var yo = null, local = null;
+    try { yo = JSON.parse(localStorage.getItem(CLAVE_DOCENTE) || "null"); } catch (e) { /* nada */ }
+    try { local = JSON.parse(sessionStorage.getItem(CLAVE_QR_LOCAL) || "null"); } catch (e) { /* nada */ }
+    if (local && Date.now() - local.ts > 30 * 60000) { sessionStorage.removeItem(CLAVE_QR_LOCAL); local = null; }   // el QR vale 30 min
+    app.innerHTML = cabezaPagina("Marcación docente", "Registra tu entrada y salida de cada clase.") + '<section class="pagina"><div class="contenedor docente" id="docente"><p>Cargando…</p></div></section>';
+    var caja = $("#docente");
+    if (!yo) {
+      caja.innerHTML = '<div class="mensaje error">Este celular aún no está registrado como profesor.</div><p>Pide a secretaría tu <b>enlace de profesor</b> por WhatsApp y ábrelo una vez en este celular. Después solo tendrás que escanear el QR de la academia.</p>';
+      return;
+    }
+    var llamar = function (op, extra) { return api.llamar("docente", Object.assign({ op: op, p: yo.p, t: yo.t, s: local ? local.s : "" }, extra || {})); };
+    var pintar = function (r, aviso) {
+      if (!r.ok) {
+        if (r.sinEnlace) localStorage.removeItem(CLAVE_DOCENTE);
+        caja.innerHTML = '<div class="mensaje error">' + esc(r.error) + "</div>" + (aviso ? "" : '<p><button class="btn btn-azul" type="button" id="d-reint">Volver a intentar</button></p>');
+        if ($("#d-reint")) $("#d-reint").addEventListener("click", function () { vistas["/docente"](); });
+        return;
+      }
+      var ciclo0 = localStorage.getItem("llr_docente_ciclo") || "Ciclo Preuniversitario";
+      var eleccion = '<div class="campo"><label>Curso que vas a dictar</label><div class="chips-curso">' + (r.cursos.length ? r.cursos.map(function (c, i) {
+          return '<label class="chip-curso"><input type="radio" name="d-curso" value="' + esc(c) + '"' + (r.cursos.length === 1 && i === 0 ? " checked" : "") + "><span>" + esc(c) + "</span></label>"; }).join("")
+          : '<input id="d-curso-txt" maxlength="60" placeholder="Escribe el curso">') + "</div></div>" +
+        '<div class="campo"><label for="d-ciclo">Ciclo</label><select id="d-ciclo">' + ["Ciclo Preuniversitario", "Ciclo Escolar", "Ciclo Universitario"].map(function (c) {
+          return "<option" + (c === ciclo0 ? " selected" : "") + ">" + c + "</option>"; }).join("") + "</select></div>";
+      caja.innerHTML = (aviso ? '<div class="mensaje ok">' + esc(aviso) + "</div>" : "") +
+        '<div class="docente-cab"><div><small>Profesor</small><b>' + esc(r.nombre) + '</b></div><div class="reloj"><small>Hora</small><b>' + esc(r.hora) + "</b></div></div>" +
+        (!r.enLocal ? '<div class="mensaje aviso-local">📷 Para marcar, <b>escanea el QR de la academia</b> con la cámara de este celular.</div>' : "") +
+        (r.abierta
+          ? '<div class="clase-abierta"><span class="punto-vivo"></span><div><small>Dictando desde las ' + esc(r.abierta.entrada) + "</small><b>" + esc(r.abierta.curso) + "</b><small>" + esc(r.abierta.ciclo) + "</small></div></div>" +
+            (r.enLocal ? '<button class="btn btn-naranja btn-grande" type="button" id="d-salida">⏹ Marcar salida</button>' +
+              '<details class="cambiar-curso"><summary>¿Pasas a dictar otro curso?</summary>' + eleccion + '<button class="btn btn-azul" type="button" id="d-cambiar">Cambiar de curso (marca salida y nueva entrada)</button></details>' : "")
+          : (r.enLocal ? eleccion + '<button class="btn btn-naranja btn-grande" type="button" id="d-entrada">▶ Marcar entrada</button>' : "")) +
+        '<div id="d-msg"></div><h3>Hoy</h3>' + (r.hoy.length ? '<table class="tabla"><thead><tr><th>Curso</th><th>Entrada</th><th>Salida</th><th>Horas</th></tr></thead><tbody>' + r.hoy.map(function (m) {
+          return "<tr><td>" + esc(m.curso) + "<small class=\"d-ciclo\">" + esc(m.ciclo) + "</small>" + (m.nota ? '<small class="d-nota">' + esc(m.nota) + "</small>" : "") + "</td><td>" + esc(m.entrada) + "</td><td>" + esc(m.salida || "—") + "</td><td>" + (m.estado === "Cerrada" ? esc(m.horas) : esc(m.estado)) + "</td></tr>";
+        }).join("") + "</tbody></table>" : "<p>Aún no hay marcaciones hoy.</p>") +
+        '<p class="d-reglas">Preuniversitario y Escolar: cuentan las horas entre 7:50 y 13:00 (máximo 4 h 40 min) y entre 15:00 y 17:45 (máximo 2 h 30 min).</p>';
+      var elegido = function () {
+        var rb = caja.querySelector('input[name="d-curso"]:checked'), tx = $("#d-curso-txt");
+        return { curso: rb ? rb.value : tx ? tx.value.trim() : "", ciclo: $("#d-ciclo") ? $("#d-ciclo").value : "" };
+      };
+      var accion = function (op, boton) {
+        var extra = {};
+        if (op !== "salida") {
+          extra = elegido();
+          if (!extra.curso) { $("#d-msg").innerHTML = '<div class="mensaje error">Elige el curso.</div>'; return; }
+          localStorage.setItem("llr_docente_ciclo", extra.ciclo);
+        }
+        boton.disabled = true; boton.textContent = "Registrando…";
+        llamar(op, extra).then(function (x) { if (x.ok) pintar(x, x.mensaje); else { $("#d-msg").innerHTML = '<div class="mensaje error">' + esc(x.error) + "</div>"; boton.disabled = false; boton.textContent = "Intentar de nuevo"; } })
+          .catch(function () { $("#d-msg").innerHTML = '<div class="mensaje error">Sin conexión. Intenta otra vez.</div>'; boton.disabled = false; boton.textContent = "Intentar de nuevo"; });
+      };
+      if ($("#d-entrada")) $("#d-entrada").addEventListener("click", function () { accion("entrada", this); });
+      if ($("#d-salida")) $("#d-salida").addEventListener("click", function () { if (confirm("¿Marcar tu salida de " + r.abierta.curso + " ahora?")) accion("salida", this); });
+      if ($("#d-cambiar")) $("#d-cambiar").addEventListener("click", function () { accion("cambiar", this); });
+    };
+    llamar("estado").then(function (r) { pintar(r); }).catch(function () { pintar({ ok: false, error: "Sin conexión. Revisa tu internet." }); });
+  };
+
   vistas["/escaner"] = function (aviso) {
     var pin = sessionStorage.getItem("morley_pin") || "";
     app.innerHTML = cabezaPagina("Control de ingreso", "Solo para el personal. Escanea el QR del carnet para registrar la asistencia.") +
@@ -1310,7 +1423,7 @@
     (vistas[ruta] || vistas["/"])();
     Array.prototype.forEach.call(document.querySelectorAll(".nav a"), function (a) { a.classList.toggle("activo", a.getAttribute("data-ruta") === ruta); });
     $("#nav").classList.remove("abierto"); $("#menu-btn").setAttribute("aria-expanded", "false");
-    $("#wa-flotante").style.display = (ruta === "/escaner" || ruta === "/simulacro") ? "none" : "";
+    $("#wa-flotante").style.display = (ruta === "/escaner" || ruta === "/simulacro" || ruta === "/docente") ? "none" : "";
     window.scrollTo(0, 0);
   }
 
